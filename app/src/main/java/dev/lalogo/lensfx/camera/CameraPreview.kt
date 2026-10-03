@@ -3,7 +3,9 @@ package dev.lalogo.lensfx.camera
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Size
@@ -25,7 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import kotlin.coroutines.resumeWithException
 
@@ -48,6 +52,18 @@ private fun ImageProxy.still(): Bitmap {
     val sample = generateSequence(1) { it * 2 }.first { maxOf(bounds.outWidth, bounds.outHeight) / it <= MAX_STILL_SIDE }
     val bmp = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })) { "Cannot decode the still" }
     return bmp.turned(imageInfo.rotationDegrees)
+}
+
+/** Gallery image: sample size so the longest side is at most 2048 px. `ImageDecoder` applies the EXIF rotation. A decode error or a memory error ends as an error text (docs/SCAN-FAILURES.md G2 to G4). */
+suspend fun decodeImage(context: Context, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
+    try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            d.setTargetSampleSize(maxOf(1, (maxOf(info.size.width, info.size.height) + MAX_STILL_SIDE - 1) / MAX_STILL_SIDE))
+        }
+    } catch (e: OutOfMemoryError) {
+        error("Image too large")
+    }
 }
 
 /** CameraX controller: preview, high-resolution still, analysis at most 7 times a second. Tap-to-focus and pinch-to-zoom are built in (docs/SCAN-FAILURES.md items 1 to 3, 8 to 10, H1 to H11). */

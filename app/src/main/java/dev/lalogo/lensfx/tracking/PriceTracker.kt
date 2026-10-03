@@ -8,6 +8,8 @@ data class Detection(val candidate: PriceCandidate, val box: Box, val ocrConfide
 
 enum class Level { HIGH, MEDIUM, LOW }
 
+enum class LockState { NONE, VERIFYING, LOCKED, UNSURE }
+
 data class TrackedPrice(
     val id: Int,
     val candidate: PriceCandidate,
@@ -16,6 +18,8 @@ data class TrackedPrice(
     val level: Level,
     val stableFrames: Int,
     val locked: Boolean,
+    val lockState: LockState = LockState.NONE,
+    val lockProgress: Float = 0f,
 )
 
 private const val IOU_MIN = 0.3f
@@ -26,6 +30,10 @@ private const val DEFAULT_OCR = 0.8f
 private const val STABLE_FULL = 5f
 private const val HIGH_MIN = 0.75f
 private const val MEDIUM_MIN = 0.5f
+private const val VERIFY_FRAMES = 6
+private const val VERIFY_TIMEOUT = 30
+private const val DIFF_WINDOW = 10
+private const val DIFF_MAX = 0.4f
 
 fun confidenceOf(ocr: Float?, stableFrames: Int, certainty: Float): Float =
     ((ocr ?: DEFAULT_OCR) * minOf(1f, stableFrames / STABLE_FULL) * certainty).let { if (it.isNaN()) 0f else it.coerceIn(0f, 1f) }
@@ -73,15 +81,43 @@ private class Track(val id: Int, d: Detection) {
         missed = 0
     }
 
+    fun strong() = levelOf(confidenceOf(ocr, stable, votes.last().certainty)) != Level.LOW
+
     fun winner(): PriceCandidate =
         votes.groupBy { it.key() }.values.maxWith(compareBy({ it.size }, { votes.lastIndexOf(it.last()) })).last()
+}
+
+/** Verified lock. Counts agreeing frames. See `TRACKING-FAILURES.md`, section Verified lock. */
+private class Verify(val id: Int) {
+    var state = LockState.VERIFYING
+    var fixed: PriceCandidate? = null
+    var streak = 0
+    private var streakKey: Any? = null
+    private var prev: Any? = null
+    private var frames = 0
+    private val diffs = ArrayDeque<Boolean>()
+
+    val progress get() = if (state == LockState.LOCKED) 1f else streak / VERIFY_FRAMES.toFloat()
+
+    fun step(raw: PriceCandidate?, strong: Boolean) {
+        if (state == LockState.LOCKED) return
+        frames++
+        val k = raw?.key()
+        if (k != null) diffs.addLast(prev != null && k != prev).also { prev = k }
+        if (diffs.size > DIFF_WINDOW) diffs.removeFirst()
+        streak = if (raw != null && strong) (if (k == streakKey) streak + 1 else 1) else 0
+        streakKey = k
+        when {
+            streak >= VERIFY_FRAMES -> { state = LockState.LOCKED; fixed = raw }
+            frames >= VERIFY_TIMEOUT || (diffs.size == DIFF_WINDOW && diffs.count { it } > DIFF_MAX * DIFF_WINDOW) -> state = LockState.UNSURE
+        }
+    }
 }
 
 class PriceTracker {
     private val tracks = mutableListOf<Track>()
     private var nextId = 1
-    private var lockedId: Int? = null
-    private var lockedValue: PriceCandidate? = null
+    private var lock: Verify? = null
 
     fun update(detections: List<Detection>): List<TrackedPrice> {
         val valid = detections.filter { it.box.valid() }
@@ -89,20 +125,17 @@ class PriceTracker {
         tracks.filter { it !in matched.keys }.forEach { it.missed++ }
         matched.forEach { (t, d) -> t.hit(d) }
         valid.filter { d -> d !in matched.values }.forEach { tracks += Track(nextId++, it) }
-        tracks.removeAll { it.missed > MAX_MISSED && it.id != lockedId }
+        lock?.let { v -> tracks.firstOrNull { it.id == v.id }?.let { t -> v.step(t.votes.last().takeIf { t.missed == 0 }, t.strong()) } }
+        tracks.removeAll { it.missed > MAX_MISSED && it.id != lock?.id }
         return tracks.map(::view)
     }
 
     fun lock(id: Int) {
-        val t = tracks.firstOrNull { it.id == id } ?: return
-        lockedId = id
-        lockedValue = t.winner()
+        if (tracks.none { it.id == id } || lock?.id == id) return
+        lock = Verify(id)
     }
 
-    fun unlock() {
-        lockedId = null
-        lockedValue = null
-    }
+    fun unlock() { lock = null }
 
     private fun match(ds: List<Detection>): Map<Track, Detection> =
         tracks.flatMap { t -> ds.map { d -> Triple(t, d, iou(t.box, d.box)) } }
@@ -111,9 +144,9 @@ class PriceTracker {
             .let { pairs -> pairs.fold(mutableMapOf<Track, Detection>()) { acc, (t, d, _) -> acc.also { if (t !in it && d !in it.values) it[t] = d } } }
 
     private fun view(t: Track): TrackedPrice {
-        val locked = t.id == lockedId
-        val c = if (locked) lockedValue ?: t.winner() else t.winner()
+        val v = lock?.takeIf { it.id == t.id }
+        val c = v?.fixed ?: t.winner()
         val conf = confidenceOf(t.ocr, t.stable, c.certainty)
-        return TrackedPrice(t.id, c, t.box, conf, levelOf(conf), t.stable, locked)
+        return TrackedPrice(t.id, c, t.box, conf, levelOf(conf), t.stable, v != null, v?.state ?: LockState.NONE, v?.progress ?: 0f)
     }
 }

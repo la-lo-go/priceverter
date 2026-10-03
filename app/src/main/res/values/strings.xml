@@ -55,4 +55,17 @@
     <string name="chip_select">Select price</string>
     <string name="chip_choose">Choose currency</string>
     <string name="choose_currency">Which currency is this?</string>
+    <string name="state_verifying">Verifying</string>
+    <string name="state_locked">Locked</string>
+    <string name="state_unsure">Not sure</string>
+    <string name="chip_verify">Verify price</string>
+    <string name="chip_unlock">Unlock price</string>
+    <string name="hint_unsure">Not sure: take a photo</string>
+    <string name="check_agrees">Confirmed by photo</string>
+    <string name="check_differs">Photo differs: %1$s</string>
+    <string name="action_gallery">Choose photo</string>
+    <string name="bar_source">Source currency: %1$s</string>
+    <string name="bar_source_detected">Source currency: %1$s, detected automatically</string>
+    <string name="bar_home">Home currency: %1$s</string>
+    <string name="bar_swap">Swap source and home currency</string>
 </resources>

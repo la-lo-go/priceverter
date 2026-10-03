@@ -38,6 +38,24 @@ The display filter is `List<TrackedPrice>.displayable(max, minStableFrames)` in 
 | 24 | The list is empty, or has one box. | Division by zero in the relative values. | Return the list as is. A zero extent gives relative value 0. |
 | 25 | A locked price has low rank. | The locked chip is cut. | A locked track ranks first. |
 
+## Verified lock
+`lock(id)` starts a check. It does not lock at once. The state is `lockState`: `NONE`, `VERIFYING`, `LOCKED`, `UNSURE`. `lockProgress` is the count of agreeing frames divided by 6. `locked` is true in all states except `NONE`, so rules 9, 14, 20 and 25 stay valid.
+
+The check counts `update` calls. It does not read time. A frame agrees when the raw value (amount and currency) is the same as in the frame before, and the confidence level is MEDIUM or HIGH. 6 agreeing frames in a row give `LOCKED`.
+
+| # | Failure | Effect if not handled | Rule |
+|---|---|---|---|
+| 26 | Lock on a value that flickers (`128`, `126`, `128`). | A wrong value gets locked. | The count needs 6 equal frames in a row. Flicker keeps the count low. |
+| 27 | The value changes during the check. | The old frames count for the new value. | A different value sets the count to 1 (new value) or 0 (confidence LOW). |
+| 28 | The track vanishes during the check (missed frame). | The check counts frames without data. | A missed frame sets the count to 0. It counts for the 30 frame limit. The track stays until `unlock` (rule 9). |
+| 29 | Two locks. | Two checks run at one time. | One check only. `lock(otherId)` replaces the old check. `lock` on the id that is already held does nothing, so a double tap does not restart the check. |
+| 30 | The check does not finish (timeout). | The user waits for a state that never comes. | After 30 frames, or when more than 4 of the last 10 frames differed (the window must be full), the state is `UNSURE`. The value is still shown and the lock is held. The UI suggests the shutter. 6 agreeing frames later, `UNSURE` becomes `LOCKED`. |
+| 31 | A consistent wrong read (the OCR reads `128` for `126` in every frame). | The user trusts a wrong value. | Frames cannot detect this. All 6 frames agree and the state is `LOCKED`. The still capture is the second check. The UI must offer it. |
+| 32 | `unlock` during the check. | Old counts stay for the next lock. | `unlock` clears the state, the count, the window and the fixed value. |
+| 33 | Ids are reused. | A new price inherits the check of an old price. | Ids are never reused (rule 5). The check keeps the id. If the track is gone, no frame is counted. |
+| 34 | Zero frames: `update` has no boxes. | The check crashes or counts a false frame. | It is a missed frame (rule 28). The state `LOCKED` does not change. |
+| 35 | `LOCKED` and then the value flickers. | The locked value changes. | The fixed value is immune. `LOCKED` never goes back. Only `unlock` or `lock(otherId)` ends it. |
+
 ## How to check
 
 Check these items in the E2E run of milestone 5. Feed a recorded sequence of detections. Save the tracker output as a JSON report in `e2e-artifacts/`.

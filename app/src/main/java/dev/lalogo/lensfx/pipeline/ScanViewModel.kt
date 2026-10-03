@@ -10,7 +10,9 @@ import dev.lalogo.lensfx.fx.Rates
 import dev.lalogo.lensfx.fx.convert
 import dev.lalogo.lensfx.parse.ParseContext
 import dev.lalogo.lensfx.parse.parsePrices
+import dev.lalogo.lensfx.parse.PriceCandidate
 import dev.lalogo.lensfx.tracking.Detection
+import dev.lalogo.lensfx.tracking.LockState
 import dev.lalogo.lensfx.tracking.PriceTracker
 import dev.lalogo.lensfx.tracking.TrackedPrice
 import dev.lalogo.lensfx.tracking.displayable
@@ -34,6 +36,9 @@ private const val STILL_STABLE = 5
 /** A tracked price and its value in the home currency (null when the rate or the currency is missing). */
 data class ScanItem(val price: TrackedPrice, val converted: Double?)
 
+/** The still against the live locked value. [agrees] is true when a still candidate has the same amount and currency. [photoRaw] is the top still read. */
+data class PhotoCheck(val agrees: Boolean, val photoRaw: String)
+
 /** `still == null` is live. `still != null && capturing` is reading. `still != null && !capturing` is done (docs/SCAN-FAILURES.md H1 to H16). */
 data class ScanState(
     val frame: Bitmap? = null,
@@ -44,6 +49,7 @@ data class ScanState(
     val items: List<ScanItem> = emptyList(),
     val selectedId: Int? = null,
     val error: String? = null,
+    val check: PhotoCheck? = null,
 )
 
 /** Runs frame -> OCR -> parse -> track -> convert for the live chips, and one still -> OCR -> parse -> convert for the shutter. */
@@ -53,6 +59,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(ScanState())
     private var stillLines: List<OcrLine> = emptyList()
     private var stillJob: Job? = null
+    private var lockedRef: PriceCandidate? = null
     private var staticJob: Job? = null
 
     val state: StateFlow<ScanState> = _state
@@ -113,16 +120,28 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun ScanState.withItems(list: List<ScanItem>) = copy(items = list, selectedId = selectedId.takeIf { id -> list.any { it.price.id == id } } ?: list.firstOrNull()?.price?.id)
 
+    /** Photo check (L9, L10): the still must hold the locked live value. The check is made one time, before the user changes the source (L13). */
+    private fun ScanState.checked(list: List<ScanItem>, ref: PriceCandidate?): ScanState {
+        if (ref == null) return withItems(list)
+        val hit = list.firstOrNull { it.price.candidate.let { c -> c.currency == ref.currency && c.amount.compareTo(ref.amount) == 0 } }
+        return copy(check = list.firstOrNull()?.let { PhotoCheck(hit != null, it.price.candidate.raw) }).withItems(list).let { s -> hit?.let { s.copy(selectedId = it.price.id) } ?: s }
+    }
+
+    /** Gallery image: the same still path, but a different picture, so the locked live value is not checked (G-check). */
+    fun importImage(load: suspend () -> Bitmap) = shutter(load, verify = false)
+
     /** Shutter. [capture] is the camera still. Without it the injected debug frame is the still (H12). */
-    fun shutter(capture: (suspend () -> Bitmap)? = null) {
+    fun shutter(capture: (suspend () -> Bitmap)? = null, verify: Boolean = true) {
         if (_state.value.let { it.capturing || it.still != null }) return
-        _state.update { it.copy(capturing = true, error = null) }
+        lockedRef = _state.value.items.firstOrNull { verify && it.price.lockState == LockState.LOCKED }?.price?.candidate
+        _state.update { it.copy(capturing = true, error = null, check = null) }
         stillJob = viewModelScope.launch {
             try {
                 val bmp = withTimeout(CAPTURE_TIMEOUT_MS) { capture?.invoke() ?: checkNotNull(_state.value.frame) { "No image to freeze" } }
                 _state.update { it.copy(still = bmp, frameWidth = bmp.width, frameHeight = bmp.height, items = emptyList(), selectedId = null) }
                 stillLines = container.recognizer.recognizeDetections(bmp)
-                _state.update { it.copy(capturing = false).withItems(stillItems()) }
+                val ref = lockedRef.also { lockedRef = null }
+                stillItems().let { list -> _state.update { it.copy(capturing = false).checked(list, ref) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 if (e is kotlinx.coroutines.TimeoutCancellationException) fail("Capture timed out") else throw e
             } catch (e: Exception) {
@@ -144,9 +163,20 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     fun retake() {
         stillJob?.cancel()
         stillLines = emptyList()
-        _state.update { it.copy(still = null, capturing = false, items = emptyList(), selectedId = null, error = null) }
+        _state.update { it.copy(still = null, capturing = false, items = emptyList(), selectedId = null, error = null, check = null) }
     }
 
-    /** Unclear currency choice from the scan screen (QA-04). */
-    fun setSource(code: String) { viewModelScope.launch { container.settingsRepository.setSource(code) } }
+    /** Tap on a live chip: start the verified lock, or unlock when it is verifying, locked or unsure (L1, L4). */
+    fun toggleLock(id: Int) = if (_state.value.items.firstOrNull { it.price.id == id }?.price?.lockState.let { it == null || it == LockState.NONE }) tracker.lock(id) else tracker.unlock()
+
+    /** Source currency from the scan screen: the unclear choice (QA-04) and the top bar. Null is Auto. */
+    fun setSource(code: String?) { viewModelScope.launch { container.settingsRepository.setSource(code) } }
+
+    fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }
+
+    /** Top bar swap (T1 to T6). The source is the setting, or [detected] when the setting is Auto. Nothing is written without a source. */
+    fun swap(detected: String?) {
+        val s = settings.value
+        (s.sourceCurrency ?: detected)?.let { src -> viewModelScope.launch { container.settingsRepository.setHome(src); container.settingsRepository.setSource(s.homeCurrency) } }
+    }
 }
