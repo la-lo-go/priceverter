@@ -69,12 +69,15 @@ import dev.lalogo.lensfx.camera.FrameSource
 import dev.lalogo.lensfx.camera.decodeImage
 import dev.lalogo.lensfx.camera.rememberCameraSession
 import dev.lalogo.lensfx.data.DisplayMode
+import dev.lalogo.lensfx.parse.currencyOfCountry
 import dev.lalogo.lensfx.pipeline.ScanItem
 import dev.lalogo.lensfx.pipeline.ScanState
 import dev.lalogo.lensfx.pipeline.ScanViewModel
 import dev.lalogo.lensfx.tracking.Level
 import dev.lalogo.lensfx.tracking.LockState
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
+import java.util.Locale
 import java.util.Currency
 import kotlin.math.roundToInt
 
@@ -83,6 +86,7 @@ private const val CHIP_ALPHA_LOW = 0.8f
 private const val SOURCE = "source"
 private const val HOME = "home"
 private const val PRICE = "price"
+private const val NOTICE_MS = 4_000L
 private val DOT_SIZE = 14.dp
 private val POPUP_GAP = 8.dp
 private val DOT_COLORS = mapOf(Level.HIGH to Color(0xFF2E7D32), Level.MEDIUM to Color(0xFFF9A825), Level.LOW to Color(0xFFC62828))
@@ -127,12 +131,15 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.importImage { decodeImage(context, it) } } }
     val session = if (frames == null) rememberCameraSession(vm::submit, vm::reportError) else null
     if (frames != null) LaunchedEffect(frames) { vm.startStatic(frames) }
-    val detected = (state.items.firstOrNull { it.price.id == state.selectedId } ?: state.items.firstOrNull())?.price?.candidate?.currency
+    val source = container.sourceOf(settings)
+    val notice by container.notice.collectAsStateWithLifecycle()
+    // The new location currency shows for 4 seconds after a country change (PICKER-FAILURES A3).
+    notice?.let { LaunchedEffect(it) { delay(NOTICE_MS); container.clearNotice() } }
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = Color.Black) {
         Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
             if (session != null) CameraPreview(Modifier.fillMaxSize(), session)
             if (state.still != null) Box(Modifier.fillMaxSize().background(Color.Black))
-            (state.still ?: state.frame)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            (state.still ?: state.frame)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             val unclear = { id: Int -> state.items.firstOrNull { it.price.id == id }?.price?.candidate?.currency == null }
             val tap = { id: Int -> if (unclear(id)) { picking = PRICE; vm.select(id) } else if (state.still == null) vm.toggleLock(id) else vm.select(id) }
             if (settings.displayMode == DisplayMode.DOTS) Dots(
@@ -140,17 +147,17 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
                 { id -> vm.select(id); if (unclear(id)) picking = PRICE else popup = id.takeIf { it != popup } },
                 { popup = null },
             ) else Chips(state.items, state.frameWidth, state.frameHeight, settings.homeCurrency, state.selectedId, state.still != null, tap)
-            BottomBar(state, vm, session, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.align(Alignment.BottomCenter))
-            TopBar(settings.sourceCurrency ?: detected, settings.sourceCurrency == null, settings.homeCurrency, { picking = SOURCE }, { vm.swap(detected) }, { picking = HOME }, onSettings, settings.displayMode, { vm.setMode(if (settings.displayMode == DisplayMode.DOTS) DisplayMode.NUMBERS else DisplayMode.DOTS) }, Modifier.align(Alignment.TopCenter))
+            BottomBar(state, vm, session, notice, source, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.align(Alignment.BottomCenter))
+            TopBar(source, settings.homeCurrency, { picking = SOURCE }, vm::swap, { picking = HOME }, onSettings, settings.displayMode, { vm.setMode(if (settings.displayMode == DisplayMode.DOTS) DisplayMode.NUMBERS else DisplayMode.DOTS) }, Modifier.align(Alignment.TopCenter))
         }
     }
     picking?.let { which ->
-        val current = if (which == HOME) settings.homeCurrency else settings.sourceCurrency
+        val current = if (which == HOME) settings.homeCurrency else source
         CurrencyPicker(
             selected = current,
-            options = ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted(),
-            allowAuto = which == SOURCE,
-            onSelect = { code -> picking = null; if (which == HOME) code?.let(vm::setHome) else vm.setSource(code) },
+            options = ((rates?.rates?.keys ?: emptySet()) + current).sorted(),
+            suggested = listOfNotNull(currencyOfCountry(container.country), settings.homeCurrency, source),
+            onSelect = { code -> picking = null; if (which == HOME) vm.setHome(code) else vm.setSource(code) },
             onDismiss = { picking = null },
         )
     }
@@ -171,9 +178,12 @@ private fun LockState?.mark() = when (this) {
     else -> null
 }
 
-/** Scale and offset that map frame pixels to the screen. The preview and the image use a center crop (FILL_CENTER, ContentScale.Crop), so the scale is the larger ratio. */
+/**
+ * Scale and offset that map frame pixels to the screen. Camera frames and stills are already cropped to the screen aspect (G-R3), so they fill
+ * the screen. A gallery image or a debug image is fitted (ContentScale.Fit), so the user sees all of it.
+ */
 private fun fit(w: Int, h: Int, fw: Int, fh: Int): Triple<Float, Float, Float> =
-    (if (fw > 0 && fh > 0) maxOf(w / fw.toFloat(), h / fh.toFloat()) else 0f).let { Triple(it, (w - fw * it) / 2, (h - fh * it) / 2) }
+    (if (fw > 0 && fh > 0) minOf(w / fw.toFloat(), h / fh.toFloat()) else 0f).let { Triple(it, (w - fw * it) / 2, (h - fh * it) / 2) }
 
 /** A price whose box center is outside the visible crop is not drawn (it is not clamped to the edge). */
 private fun ScanItem.visible(w: Int, h: Int, fit: Triple<Float, Float, Float>) = fit.let { (s, dx, dy) ->
@@ -299,12 +309,13 @@ private fun RoundButton(icon: Int, description: String, tag: String, enabled: Bo
 
 /** Live: gallery, shutter, light, the hints and an error text. Still: the raw read of the selected chip, the photo check and Retake. */
 @Composable
-private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, onGallery: () -> Unit, modifier: Modifier) {
+private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, notice: String?, sourceCode: String, onGallery: () -> Unit, modifier: Modifier) {
     // The light goes off when the photo is taken (T-L2): the still does not need it.
     LaunchedEffect(state.still != null) { if (state.still != null) session?.torch(false) }
     if (state.still == null) Column(modifier.fillMaxWidth().safeDrawingPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         state.error?.let { Text(stringResource(R.string.panel_error, it), Modifier.padding(8.dp).testTag("panel_error"), color = Color.White) }
         when {
+            notice != null -> Hint(stringResource(R.string.notice_country, sourceCode, Locale.Builder().setRegion(notice).build().displayCountry), "notice_country")
             state.items.any { it.price.lockState == LockState.UNSURE } -> Hint(stringResource(R.string.hint_unsure), "hint_unsure")
             state.items.isEmpty() && state.error == null -> Hint(stringResource(R.string.hint_point), "hint_point")
         }

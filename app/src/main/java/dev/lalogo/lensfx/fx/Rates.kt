@@ -24,9 +24,10 @@ data class Rates(
 )
 
 fun Rates.convert(amount: Double, from: String, to: String): Double? {
+    if (from == to) return amount
     val f = rates[from] ?: return null
     val t = rates[to] ?: return null
-    return if (from == to) amount else amount / f * t
+    return amount / f * t
 }
 
 fun Rates.ageMillis(nowMillis: Long): Long = (nowMillis - fetchedAtMillis).coerceAtLeast(0)

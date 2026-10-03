@@ -107,7 +107,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun detections(lines: List<OcrLine>): List<Detection> {
-        val ctx = ParseContext(country = container.country, sourceCurrency = settings.value.sourceCurrency)
+        val ctx = ParseContext(country = container.country, sourceCurrency = container.sourceOf(settings.value))
         return lines.flatMap { l -> parsePrices(listOf(l.text), ctx).map { Detection(it, l.boxOf(it.raw), l.confidence) } }
             .dedupeOverlapping()
     }
@@ -115,7 +115,10 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun process(frame: Bitmap) {
         try {
             val found = detections(container.recognizer.recognizeDetections(frame))
-            if (live()) _state.update { it.copy(frameWidth = frame.width, frameHeight = frame.height, items = tracker.update(found).displayable().map { p -> ScanItem(p, convert(p)) }, error = null) }
+            if (!live()) return
+            // The tracker changes state, so it runs one time, outside the update block (that block can run again) (G-R1, G-R2).
+            val items = synchronized(tracker) { tracker.update(found) }.displayable().map { p -> ScanItem(p, convert(p)) }
+            _state.update { it.copy(frameWidth = frame.width, frameHeight = frame.height, items = items, error = null) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -190,18 +193,21 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Tap on a live chip: start the verified lock, or unlock when it is verifying, locked or unsure (L1, L4). */
-    fun toggleLock(id: Int) = if (_state.value.items.firstOrNull { it.price.id == id }?.price?.lockState.let { it == null || it == LockState.NONE }) tracker.lock(id) else tracker.unlock()
+    fun toggleLock(id: Int) = synchronized(tracker) {
+        if (_state.value.items.firstOrNull { it.price.id == id }?.price?.lockState.let { it == null || it == LockState.NONE }) tracker.lock(id) else tracker.unlock()
+    }
 
     fun setMode(mode: DisplayMode) { viewModelScope.launch { container.settingsRepository.setDisplayMode(mode) } }
 
-    /** Source currency from the scan screen: the unclear choice (QA-04) and the top bar. Null is Auto. */
-    fun setSource(code: String?) { viewModelScope.launch { container.settingsRepository.setSource(code) } }
+    /** Source currency from the scan screen: the unclear choice (QA-04) and the top bar. */
+    fun setSource(code: String) { viewModelScope.launch { container.settingsRepository.setSource(code) } }
 
     fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }
 
-    /** Top bar swap (T1 to T6). The source is the setting, or [detected] when the setting is Auto. Nothing is written without a source. */
-    fun swap(detected: String?) {
+    /** Top bar swap (T1 to T6): the source in use becomes home, and home becomes the chosen source. */
+    fun swap() {
         val s = settings.value
-        (s.sourceCurrency ?: detected)?.let { src -> viewModelScope.launch { container.settingsRepository.setHome(src); container.settingsRepository.setSource(s.homeCurrency) } }
+        val src = container.sourceOf(s)
+        viewModelScope.launch { container.settingsRepository.setHome(src); container.settingsRepository.setSource(s.homeCurrency) }
     }
 }

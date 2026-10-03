@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -45,6 +48,14 @@ private fun resolution(width: Int, height: Int) = ResolutionSelector.Builder()
     .setResolutionStrategy(ResolutionStrategy(Size(width, height), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()
 
 private fun Bitmap.turned(degrees: Int) = if (degrees == 0) this else Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+
+/** Center crop to [aspect] (width / height), like FILL_CENTER does to the preview (G-R3). No crop when the aspect is not known yet. */
+private fun Bitmap.cropTo(aspect: Float): Bitmap {
+    if (aspect <= 0f) return this
+    val w = minOf(width, (height * aspect).toInt()).coerceAtLeast(1)
+    val h = minOf(height, (width / aspect).toInt()).coerceAtLeast(1)
+    return if (w == width && h == height) this else Bitmap.createBitmap(this, (width - w) / 2, (height - h) / 2, w, h)
+}
 
 /** Live frame turned like the screen (docs/SCAN-FAILURES.md O1), so it matches the preview. */
 private fun ImageProxy.upright(degrees: Int): Bitmap = toBitmap().turned(degrees)
@@ -77,6 +88,9 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
     /** Sensor orientation of the back camera. Read one time on the main thread (`cameraInfo` throws on other threads), when the camera is ready. */
     @Volatile private var sensorDegrees: Int? = null
 
+    /** Width / height of the preview view. The frames and the still are cropped to it, so the OCR reads only what the user sees (G-R3). */
+    @Volatile var viewAspect = 0f
+
     /** Light state. It lives here, not in the bottom bar, so it stays true when the bar leaves the screen (T-L1). */
     var torchOn by mutableStateOf(false)
         private set
@@ -101,7 +115,7 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
         imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
         var last = 0L
         setImageAnalysisAnalyzer(executor) { p ->
-            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright(screenDegrees(it.imageInfo.rotationDegrees)) } } }
+            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright(screenDegrees(it.imageInfo.rotationDegrees)).cropTo(viewAspect) } } }
         }
         initializationFuture.addListener(
             {
@@ -118,7 +132,7 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
         controller.takePicture(
             executor,
             object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) = c.resumeWith(runCatching { image.use { it.still(screenDegrees(it.imageInfo.rotationDegrees)) } })
+                override fun onCaptureSuccess(image: ImageProxy) = c.resumeWith(runCatching { image.use { it.still(screenDegrees(it.imageInfo.rotationDegrees)).cropTo(viewAspect) } })
                 override fun onError(exception: ImageCaptureException) = c.resumeWithException(exception)
             },
         )
@@ -149,7 +163,10 @@ fun CameraPreview(modifier: Modifier, session: CameraSession) {
     val view = remember(session) { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; controller = session.controller } }
     DisposableEffect(owner, session) {
         session.controller.bindToLifecycle(owner)
-        onDispose { session.controller.unbind() }
+        // The camera turns the light off when the screen stops. Keep the button state true to the hardware (G-R4).
+        val stop = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) session.torch(false) }
+        owner.lifecycle.addObserver(stop)
+        onDispose { owner.lifecycle.removeObserver(stop); session.controller.unbind() }
     }
-    AndroidView({ view }, modifier)
+    AndroidView({ view }, modifier.onSizeChanged { if (it.height > 0) session.viewAspect = it.width / it.height.toFloat() })
 }

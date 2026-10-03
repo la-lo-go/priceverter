@@ -29,6 +29,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     private val offline = booleanPreferencesKey("force_offline")
     private val theme = stringPreferencesKey("theme")
     private val mode = stringPreferencesKey("display_mode")
+    private val lastCountry = stringPreferencesKey("last_country")
 
     val defaults = Settings(defaultHome, null, false, ThemeMode.SYSTEM)
 
@@ -53,4 +54,14 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     suspend fun setTheme(mode: ThemeMode) = write { it[theme] = mode.name }
 
     suspend fun setDisplayMode(value: DisplayMode) = write { it[mode] = value.name }
+
+    /**
+     * Network country changed (docs/PICKER-FAILURES.md A3): clear the chosen source, so the location currency is used. Returns true when a
+     * known country changed to a new one (false on the first start, when nothing is stored yet).
+     */
+    suspend fun followCountry(country: String): Boolean = runCatching {
+        var moved = false
+        store.edit { p -> p[lastCountry].let { old -> if (old != country) { moved = old != null; p[lastCountry] = country; if (moved) p.remove(source) } } }
+        moved
+    }.getOrDefault(false)
 }

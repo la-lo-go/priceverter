@@ -187,3 +187,15 @@ Rule for dots in live mode. A tap on a dot selects it and shows ONE popup with t
 |---|---|---|
 | O1 | The controller sets the rotation of the still and of the analysis frames from the motion sensor. When the phone points down (a table, a low shelf), the sensor jumps between 90 and 270 degrees. The still showed turned, and the live frames were turned against the preview, so the boxes did not match the picture. Log on the phone: two stills in the same hold gave `rotationDegrees=90 exif=6` and `rotationDegrees=270 exif=8`. | Turn the live frame and the still with the screen rotation (`getSensorRotationDegrees(display.rotation)`), the same rotation as the preview. The use-case value is only a fallback before the camera is ready. |
 | O2 | Text held sideways to the screen. | It shows sideways, like in the preview, and the OCR may not read it. Accepted: the user holds the phone upright to the tag. |
+
+## General review (Opus review 4)
+
+This list comes before the code.
+
+| # | Failure | Rule |
+|---|---|---|
+| G-R1 | The tracker runs on a background thread (OCR) and on the main thread (lock, unlock) at the same time. Its track list can break. | All tracker calls go through one lock. |
+| G-R2 | `tracker.update` ran inside `MutableStateFlow.update { }`. That block can run again when two threads write the state, so one frame counted two times. | Compute the items first, then write the state. |
+| G-R3 | The camera frame and the still hold more than the screen shows (the preview crops the sides). The OCR reads prices that the user cannot see, and the panel can show one of them. | Crop the frame and the still to the aspect of the preview, at the center, like FILL_CENTER. The image then shows with Fit and fills the screen. |
+| G-R4 | The light shows "on" after the app goes to the background, but the camera turned it off. | The light goes off when the screen stops. |
+| G-R5 | The SIM country is the home country when the user travels (roaming). | Use the country of the mobile network first, then the SIM country. Read it each time. |
