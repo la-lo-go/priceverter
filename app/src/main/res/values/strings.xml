@@ -67,6 +67,9 @@
     <string name="check_agrees">Confirmed by photo</string>
     <string name="check_differs">Photo differs: %1$s</string>
     <string name="action_gallery">Choose photo</string>
+    <string name="action_torch_on">Turn on the light</string>
+    <string name="action_torch_off">Turn off the light</string>
+    <string name="hint_point">Point at a price tag</string>
     <string name="bar_source">Source currency: %1$s</string>
     <string name="bar_source_detected">Source currency: %1$s, detected automatically</string>
     <string name="bar_home">Home currency: %1$s</string>

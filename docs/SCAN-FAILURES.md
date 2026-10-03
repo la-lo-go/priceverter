@@ -166,3 +166,17 @@ Rule for dots in live mode. A tap on a dot selects it and shows ONE popup with t
 | D10 | TalkBack. | A dot has the description `Price 128 yuan, tap to convert` and the lock state. The popup is a polite live region. |
 | D11 | The user turns the screen into NUMBERS while a popup shows. | The popup is removed. The chips show. The selected id does not change. |
 | D12 | Live tap on a price with unknown currency. | The tap opens the currency picker (no lock). This is the same for chips and dots. The yen dialog is removed. The picker is the only mechanism. |
+
+## Opus review (code review on the real phone)
+
+| # | Failure found | Rule now |
+|---|---|---|
+| R1 | A dot tap started a lock. A held track was never removed, so its dot, popup and "Not sure" hint stayed after the price left the camera. | A held track is removed after 10 missed frames. The lock goes with it. A dot tap only shows the conversion. Dots do not lock. |
+| R2 | The preview used FIT_CENTER. The camera picture used about 60% of the screen. | The preview uses FILL_CENTER. The overlay, the still and the debug image use the same center crop. |
+| R3 | A price box outside the visible crop was clamped to the screen edge. | A price whose box center is outside the screen is not drawn. |
+| R4 | Each analysis frame became two full bitmaps, also when the OCR was busy and dropped it. | The bitmap is made only for a frame that the pipeline takes. |
+| R5 | The three OCR models ran one after the other. | They run in parallel. |
+| R6 | The OCR models loaded on the main thread at the first frame. | The container loads them on a background thread at start. OCR and parsing run off the main thread. |
+| R7 | Two equal prices at two places (two "€4,99" tags) became one line. | Lines are not merged by text. Reads of one place are merged by box overlap. |
+| R8 | In the dark the user had no light. | A light button shows when the camera has a flash unit. |
+| R9 | With no price, the screen gave no help. | The hint "Point at a price tag" shows. |

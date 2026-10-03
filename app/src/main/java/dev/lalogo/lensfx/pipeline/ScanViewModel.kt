@@ -19,6 +19,7 @@ import dev.lalogo.lensfx.tracking.TrackedPrice
 import dev.lalogo.lensfx.tracking.dedupeOverlapping
 import dev.lalogo.lensfx.tracking.displayable
 import dev.lalogo.lensfx.ocr.OcrLine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val STATIC_FRAME_DELAY_MS = 140L
@@ -80,10 +82,11 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun live() = _state.value.let { it.still == null && !it.capturing }
 
-    /** Camera path. Drops the frame when the last frame is still in OCR or the screen is not live (item 3, H4). */
-    fun submit(frame: Bitmap) {
+    /** Camera path. Drops the frame when the last frame is still in OCR or the screen is not live (item 3, H4). The bitmap is made only for a frame that is taken. */
+    fun submit(frame: () -> Bitmap) {
         if (!live() || !busy.compareAndSet(false, true)) return
-        viewModelScope.launch { process(frame) }
+        val bmp = runCatching(frame).getOrElse { busy.set(false); return }
+        viewModelScope.launch(Dispatchers.Default) { process(bmp) }
     }
 
     /** Debug path. Loads one frame and runs the same pipeline on it again and again (item 15). */
@@ -93,7 +96,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { source.next() }.onFailure { e -> _state.update { it.copy(error = e.message ?: e.toString()) } }.onSuccess { bmp ->
                 _state.update { it.copy(frame = bmp) }
                 while (true) {
-                    if (live() && busy.compareAndSet(false, true)) process(bmp)
+                    if (live() && busy.compareAndSet(false, true)) withContext(Dispatchers.Default) { process(bmp) }
                     delay(STATIC_FRAME_DELAY_MS)
                 }
             }
@@ -143,7 +146,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 val bmp = withTimeout(CAPTURE_TIMEOUT_MS) { capture?.invoke() ?: checkNotNull(_state.value.frame) { "No image to freeze" } }
                 _state.update { it.copy(still = bmp, frameWidth = bmp.width, frameHeight = bmp.height, items = emptyList(), selectedId = null) }
-                stillLines = container.recognizer.recognizeDetections(bmp)
+                stillLines = withContext(Dispatchers.Default) { container.recognizer.recognizeDetections(bmp) }
                 val ref = lockedRef.also { lockedRef = null }
                 stillItems().let { list -> _state.update { it.copy(capturing = false).checked(list, ref) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -172,11 +175,6 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Tap on a live chip: start the verified lock, or unlock when it is verifying, locked or unsure (L1, L4). */
     fun toggleLock(id: Int) = if (_state.value.items.firstOrNull { it.price.id == id }?.price?.lockState.let { it == null || it == LockState.NONE }) tracker.lock(id) else tracker.unlock()
-
-    /** Tap on a live dot: select it and start the verified lock (the lock call ignores the id that is already held). */
-    fun pick(id: Int) { select(id); tracker.lock(id) }
-
-    fun unlock() = tracker.unlock()
 
     fun setMode(mode: DisplayMode) { viewModelScope.launch { container.settingsRepository.setDisplayMode(mode) } }
 
