@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.LensFx" parent="android:Theme.Material.NoActionBar" />
+</resources>

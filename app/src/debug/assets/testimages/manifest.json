@@ -1,0 +1,100 @@
+[
+  {
+    "file": "01_cn_yuan_128.png",
+    "expectedCurrency": "CNY",
+    "expectedAmount": 128,
+    "ambiguous": true,
+    "note": "Symbol only. Chinese text, no currency word."
+  },
+  {
+    "file": "02_cn_yuan_word.png",
+    "expectedCurrency": "CNY",
+    "expectedAmount": 128,
+    "ambiguous": false,
+    "note": "Word 元 in the label."
+  },
+  {
+    "file": "03_cn_fullwidth_1299.png",
+    "expectedCurrency": "CNY",
+    "expectedAmount": 1299,
+    "ambiguous": true,
+    "note": "Full-width yen sign, thousands mark."
+  },
+  {
+    "file": "04_jp_yen_1980.png",
+    "expectedCurrency": "JPY",
+    "expectedAmount": 1980,
+    "ambiguous": true,
+    "note": "Symbol only. Japanese text, no currency word."
+  },
+  {
+    "file": "05_jp_en_1980.png",
+    "expectedCurrency": "JPY",
+    "expectedAmount": 1980,
+    "ambiguous": false,
+    "note": "Word 円 in the label."
+  },
+  {
+    "file": "06_jp_yen_12800.png",
+    "expectedCurrency": "JPY",
+    "expectedAmount": 12800,
+    "ambiguous": true,
+    "note": "Symbol only, large amount."
+  },
+  {
+    "file": "07_eu_499.png",
+    "expectedCurrency": "EUR",
+    "expectedAmount": 4.99,
+    "ambiguous": false,
+    "note": "Comma decimal mark."
+  },
+  {
+    "file": "08_eu_1250.png",
+    "expectedCurrency": "EUR",
+    "expectedAmount": 12.5,
+    "ambiguous": false,
+    "note": "Sign after the number."
+  },
+  {
+    "file": "09_eu_1299.png",
+    "expectedCurrency": "EUR",
+    "expectedAmount": 1299,
+    "ambiguous": false,
+    "note": "Dot thousands mark, comma decimal mark."
+  },
+  {
+    "file": "10_amb_yen_500.png",
+    "expectedCurrency": null,
+    "expectedAmount": 500,
+    "ambiguous": true,
+    "note": "Yen sign with no other hint."
+  },
+  {
+    "file": "11_neg_phone.png",
+    "expectedCurrency": null,
+    "expectedAmount": null,
+    "ambiguous": false,
+    "note": "Phone number."
+  },
+  {
+    "file": "12_neg_date.png",
+    "expectedCurrency": null,
+    "expectedAmount": null,
+    "ambiguous": false,
+    "note": "Date."
+  },
+  {
+    "file": "13_neg_barcode.png",
+    "expectedCurrency": null,
+    "expectedAmount": null,
+    "ambiguous": false,
+    "note": "Barcode and its digits only."
+  },
+  {
+    "file": "14_neg_weight.png",
+    "expectedCurrency": null,
+    "expectedAmount": null,
+    "ambiguous": false,
+    "note": "Weight."
+  }
+]

@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">LensFX</string>
+    <string name="permission_title">Camera access</string>
+    <string name="permission_body">LensFX reads price tags with the camera. The camera image stays on your device.</string>
+    <string name="permission_denied_body">Camera access is off. Open the app settings and turn on the camera permission.</string>
+    <string name="permission_grant">Allow camera</string>
+    <string name="permission_settings">Open settings</string>
+    <string name="scan_placeholder">Camera ready</string>
+</resources>
