@@ -18,6 +18,8 @@ import dev.lalogo.lensfx.ui.ScanScreen
 import dev.lalogo.lensfx.ui.SettingsScreen
 import dev.lalogo.lensfx.ui.theme.LensFxTheme
 import dev.lalogo.lensfx.ui.theme.isDark
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,13 +27,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val frames = debugFrameSource(this, intent.getStringExtra("test_image"))
         val repo = (application as LensFxApp).container.settingsRepository
+        // One blocking read before the first frame. It stops the theme flash from the default value.
+        val initial = runBlocking { repo.settings.first() }
         setContent {
-            val settings by repo.settings.collectAsStateWithLifecycle(repo.defaults)
+            val settings by repo.settings.collectAsStateWithLifecycle(initial)
             var inSettings by rememberSaveable { mutableStateOf(false) }
             LensFxTheme(settings.theme) {
                 val dark = settings.theme.isDark()
                 LaunchedEffect(dark) { enableEdgeToEdge(if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)) }
-                PermissionGate { if (inSettings) SettingsScreen { inSettings = false } else ScanScreen(frames) { inSettings = true } }
+                PermissionGate { if (inSettings) SettingsScreen(settings) { inSettings = false } else ScanScreen(frames) { inSettings = true } }
             }
         }
     }

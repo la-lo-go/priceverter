@@ -22,7 +22,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Local check only: sign with the debug keystore when -PlocalReleaseSign=true. No real signing config exists.
+            if (providers.gradleProperty("localReleaseSign").orNull == "true") signingConfig = signingConfigs.getByName("debug")
         }
     }
 
