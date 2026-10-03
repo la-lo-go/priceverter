@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The FX E2E test calls the real rates network from the test process. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application>
         <!-- The test process stands alone, so it needs the ML Kit registrars the app manifest has. -->
         <service
