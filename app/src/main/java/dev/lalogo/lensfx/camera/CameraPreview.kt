@@ -67,7 +67,7 @@ suspend fun decodeImage(context: Context, uri: Uri): Bitmap = withContext(Dispat
 }
 
 /** CameraX controller: preview, high-resolution still, analysis at most 7 times a second. Tap-to-focus and pinch-to-zoom are built in (docs/SCAN-FAILURES.md items 1 to 3, 8 to 10, H1 to H11). */
-class CameraSession(context: Context, onFrame: (Bitmap) -> Unit, onError: (String) -> Unit) {
+class CameraSession(context: Context, onFrame: (() -> Bitmap) -> Unit, onError: (String) -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
     val controller = LifecycleCameraController(context).apply {
         setEnabledUseCases(LifecycleCameraController.IMAGE_CAPTURE or LifecycleCameraController.IMAGE_ANALYSIS)
@@ -79,7 +79,7 @@ class CameraSession(context: Context, onFrame: (Bitmap) -> Unit, onError: (Strin
         imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
         var last = 0L
         setImageAnalysisAnalyzer(executor) { p ->
-            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame(it.upright()) } }
+            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright() } } }
         }
         initializationFuture.addListener(
             {
@@ -101,23 +101,28 @@ class CameraSession(context: Context, onFrame: (Bitmap) -> Unit, onError: (Strin
         )
     }
 
-    fun close() = executor.shutdown()
+    /** True when the camera has a flash unit (known after init). */
+    val hasTorch get() = controller.cameraInfo?.hasFlashUnit() == true
+
+    fun torch(on: Boolean) { controller.enableTorch(on) }
+
+    fun close() { controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
 }
 
 @Composable
-fun rememberCameraSession(onFrame: (Bitmap) -> Unit, onError: (String) -> Unit): CameraSession {
+fun rememberCameraSession(onFrame: (() -> Bitmap) -> Unit, onError: (String) -> Unit): CameraSession {
     val context = LocalContext.current
     val session = remember(context) { CameraSession(context, onFrame, onError) }
     DisposableEffect(session) { onDispose { session.close() } }
     return session
 }
 
-/** Preview bound to the lifecycle owner. Unbinds when the screen leaves. */
+/** Full-screen preview (FILL_CENTER) bound to the lifecycle owner. The overlay uses the same center crop. Unbinds when the screen leaves. */
 @Composable
 fun CameraPreview(modifier: Modifier, session: CameraSession) {
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current
-    val view = remember(session) { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FIT_CENTER; controller = session.controller } }
+    val view = remember(session) { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; controller = session.controller } }
     DisposableEffect(owner, session) {
         session.controller.bindToLifecycle(owner)
         onDispose { session.controller.unbind() }

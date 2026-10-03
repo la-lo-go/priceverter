@@ -8,6 +8,9 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dev.lalogo.lensfx.tracking.Box
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -27,16 +30,15 @@ class TextRecognizer : AutoCloseable {
         TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()),
     )
 
-    /** One line per text line with box and confidence, merged over all scripts, without duplicate texts. Lines without a box are dropped. */
-    suspend fun recognizeDetections(bitmap: Bitmap): List<OcrLine> {
+    /** One line per text line with box and confidence, from all scripts in parallel. Lines without a box are dropped. The same text at two places stays two lines; the caller removes reads of one place (dedupeOverlapping). */
+    suspend fun recognizeDetections(bitmap: Bitmap): List<OcrLine> = coroutineScope {
         val image = InputImage.fromBitmap(bitmap, 0)
-        return recognizers.flatMap { r -> r.process(image).await().textBlocks.flatMap { b -> b.lines } }
+        recognizers.map { r -> async { r.process(image).await().textBlocks.flatMap { b -> b.lines } } }.awaitAll().flatten()
             .mapNotNull { l -> l.boundingBox?.let { OcrLine(l.text, Box(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()), l.confidence.takeIf { c -> c > 0f }) } }
-            .distinctBy { it.text }
     }
 
     /** One string per text line, merged over all scripts, without duplicates. */
-    suspend fun recognizeLines(bitmap: Bitmap): List<String> = recognizeDetections(bitmap).map { it.text }
+    suspend fun recognizeLines(bitmap: Bitmap): List<String> = recognizeDetections(bitmap).map { it.text }.distinct()
 
     override fun close() = recognizers.forEach { it.close() }
 }

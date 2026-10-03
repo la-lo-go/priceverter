@@ -44,6 +44,8 @@ class AppContainer(context: Context) {
     val country: String? = app.getSystemService(TelephonyManager::class.java)?.simCountryIso?.takeIf { it.isNotBlank() }?.uppercase()
 
     init {
+        // Load the three OCR models off the main thread, before the first frame.
+        scope.launch { recognizer }
         scope.launch {
             settingsRepository.settings.map { it.forceOffline }.distinctUntilChanged().collect { off ->
                 forceOffline = off

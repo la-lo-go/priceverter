@@ -26,6 +26,7 @@ private const val IOU_MIN = 0.3f
 private const val SMOOTH = 0.5f
 private const val VOTE_FRAMES = 5
 private const val MAX_MISSED = 3
+private const val HELD_MAX_MISSED = 10
 private const val DEFAULT_OCR = 0.8f
 private const val STABLE_FULL = 5f
 private const val HIGH_MIN = 0.75f
@@ -138,7 +139,8 @@ class PriceTracker {
         matched.forEach { (t, d) -> t.hit(d) }
         valid.filter { d -> d !in matched.values }.forEach { tracks += Track(nextId++, it) }
         lock?.let { v -> tracks.firstOrNull { it.id == v.id }?.let { t -> v.step(t.votes.last().takeIf { t.missed == 0 }, t.strong()) } }
-        tracks.removeAll { it.missed > MAX_MISSED && it.id != lock?.id }
+        tracks.removeAll { it.missed > (if (it.id == lock?.id) HELD_MAX_MISSED else MAX_MISSED) }
+        if (tracks.none { it.id == lock?.id }) lock = null
         return tracks.map(::view)
     }
 
