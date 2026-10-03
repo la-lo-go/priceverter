@@ -23,7 +23,9 @@ data class TrackedPrice(
 )
 
 private const val IOU_MIN = 0.3f
-private const val SMOOTH = 0.5f
+private const val SMOOTH = 0.7f
+private const val NEAR = 1.5f
+private const val DRAW_MAX_MISSED = 1
 private const val VOTE_FRAMES = 5
 private const val MAX_MISSED = 3
 private const val HELD_MAX_MISSED = 10
@@ -67,6 +69,14 @@ private fun iou(a: Box, b: Box): Float {
     val inter = if (w > 0 && h > 0) w * h else 0f
     return inter / (a.area() + b.area() - inter)
 }
+
+private fun Box.cx() = (left + right) / 2
+
+private fun Box.cy() = (top + bottom) / 2
+
+private fun Box.moved(dx: Float, dy: Float) = Box(left + dx, top + dy, right + dx, bottom + dy)
+
+private fun List<Float>.median() = if (isEmpty()) 0f else sorted()[size / 2]
 
 private fun smooth(old: Box, new: Box) = Box(
     old.left + SMOOTH * (new.left - old.left),
@@ -132,16 +142,21 @@ class PriceTracker {
     private var nextId = 1
     private var lock: Verify? = null
 
+    /** Two passes (docs/TRACKING-FAILURES.md M4 to M8): IoU, then the camera shift moves the other tracks, then IoU or a near center with the same value. */
     fun update(detections: List<Detection>): List<TrackedPrice> {
         val valid = detections.filter { it.box.valid() }
-        val matched = match(valid)
+        val first = greedy(tracks, valid) { t, d -> iou(t.box, d.box).takeIf { it >= IOU_MIN } }
+        val dx = first.map { (t, d) -> d.box.cx() - t.box.cx() }.median()
+        val dy = first.map { (t, d) -> d.box.cy() - t.box.cy() }.median()
+        val rest = tracks.filter { it !in first.keys }.onEach { it.box = it.box.moved(dx, dy) }
+        val matched = first + greedy(rest, valid.filter { it !in first.values }, ::nearScore)
         tracks.filter { it !in matched.keys }.forEach { it.missed++ }
         matched.forEach { (t, d) -> t.hit(d) }
         valid.filter { d -> d !in matched.values }.forEach { tracks += Track(nextId++, it) }
         lock?.let { v -> tracks.firstOrNull { it.id == v.id }?.let { t -> v.step(t.votes.last().takeIf { t.missed == 0 }, t.strong()) } }
         tracks.removeAll { it.missed > (if (it.id == lock?.id) HELD_MAX_MISSED else MAX_MISSED) }
         if (tracks.none { it.id == lock?.id }) lock = null
-        return tracks.map(::view)
+        return tracks.filter { it.missed <= DRAW_MAX_MISSED || it.id == lock?.id }.map(::view)
     }
 
     fun lock(id: Int) {
@@ -151,11 +166,21 @@ class PriceTracker {
 
     fun unlock() { lock = null }
 
-    private fun match(ds: List<Detection>): Map<Track, Detection> =
-        tracks.flatMap { t -> ds.map { d -> Triple(t, d, iou(t.box, d.box)) } }
-            .filter { it.third >= IOU_MIN }
+    /** Best pairs first. Each track and each detection is used one time. A null score is no pair. */
+    private fun greedy(ts: List<Track>, ds: List<Detection>, score: (Track, Detection) -> Float?): Map<Track, Detection> =
+        ts.flatMap { t -> ds.mapNotNull { d -> score(t, d)?.let { Triple(t, d, it) } } }
             .sortedByDescending { it.third }
-            .let { pairs -> pairs.fold(mutableMapOf<Track, Detection>()) { acc, (t, d, _) -> acc.also { if (t !in it && d !in it.values) it[t] = d } } }
+            .fold(mutableMapOf()) { acc, (t, d, _) -> acc.also { if (t !in it && d !in it.values) it[t] = d } }
+
+    /** IoU pairs score above 1. Otherwise the same value with a center nearer than 1.5 box heights scores 0..1 (M4, M5). */
+    private fun nearScore(t: Track, d: Detection): Float? {
+        val o = iou(t.box, d.box)
+        if (o >= IOU_MIN) return 1f + o
+        if (t.votes.last().key() != d.candidate.key()) return null
+        val limit = NEAR * maxOf(t.box.bottom - t.box.top, d.box.bottom - d.box.top)
+        val dist = kotlin.math.hypot(d.box.cx() - t.box.cx(), d.box.cy() - t.box.cy())
+        return (1f - dist / limit).takeIf { it > 0f }
+    }
 
     private fun view(t: Track): TrackedPrice {
         val v = lock?.takeIf { it.id == t.id }

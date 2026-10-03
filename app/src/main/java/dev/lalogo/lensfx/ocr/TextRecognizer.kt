@@ -12,15 +12,46 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.text.Normalizer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+private fun android.graphics.Rect.box() = Box(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
     addOnSuccessListener { c.resume(it) }.addOnFailureListener { c.resumeWithException(it) }
 }
 
-/** One recognized text line with its box (frame pixels) and ML Kit confidence (null when unknown). */
-data class OcrLine(val text: String, val box: Box, val confidence: Float?)
+/** One OCR element (a word, or a few characters in CJK) with its box in frame pixels. */
+data class OcrElement(val text: String, val box: Box)
+
+/** One recognized text line with its box (frame pixels), ML Kit confidence (null when unknown) and its elements. */
+data class OcrLine(val text: String, val box: Box, val confidence: Float?, val elements: List<OcrElement> = emptyList())
+
+private fun String.nfkc() = Normalizer.normalize(this, Normalizer.Form.NFKC)
+
+/** The part of a box between character [from] and [to] of a text of [len] characters (the characters are taken as equal in width). */
+private fun Box.sliceX(from: Int, to: Int, len: Int) = (right - left).let { w -> Box(left + w * from / len, top, left + w * to / len, bottom) }
+
+private fun union(a: Box, b: Box) = Box(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+
+/**
+ * Box of [raw] (NFKC text from the parser) inside this line (docs/TRACKING-FAILURES.md M1 to M3): the union of the element parts that hold
+ * its characters. Without a matching element: the matching slice of the line box. Without the text in the line: the line box.
+ */
+fun OcrLine.boxOf(raw: String): Box {
+    val line = text.nfkc()
+    val start = line.indexOf(raw).takeIf { it >= 0 && raw.isNotEmpty() } ?: return box
+    val end = start + raw.length
+    var cursor = 0
+    val parts = elements.mapNotNull { e ->
+        val t = e.text.nfkc()
+        val at = line.indexOf(t, cursor).takeIf { it >= 0 && t.isNotEmpty() } ?: return@mapNotNull null
+        cursor = at + t.length
+        if (at < end && cursor > start) e.box.sliceX(maxOf(at, start) - at, minOf(cursor, end) - at, t.length) else null
+    }
+    return parts.reduceOrNull(::union) ?: box.sliceX(start, end, line.length)
+}
 
 /** Bundled ML Kit recognizers (Latin, Chinese, Japanese). Works offline. Call `close()` when done. */
 class TextRecognizer : AutoCloseable {
@@ -34,7 +65,7 @@ class TextRecognizer : AutoCloseable {
     suspend fun recognizeDetections(bitmap: Bitmap): List<OcrLine> = coroutineScope {
         val image = InputImage.fromBitmap(bitmap, 0)
         recognizers.map { r -> async { r.process(image).await().textBlocks.flatMap { b -> b.lines } } }.awaitAll().flatten()
-            .mapNotNull { l -> l.boundingBox?.let { OcrLine(l.text, Box(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()), l.confidence.takeIf { c -> c > 0f }) } }
+            .mapNotNull { l -> l.boundingBox?.let { OcrLine(l.text, it.box(), l.confidence.takeIf { c -> c > 0f }, l.elements.mapNotNull { e -> e.boundingBox?.let { b -> OcrElement(e.text, b.box()) } }) } }
     }
 
     /** One string per text line, merged over all scripts, without duplicates. */

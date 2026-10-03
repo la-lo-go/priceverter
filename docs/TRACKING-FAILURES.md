@@ -71,3 +71,18 @@ Rule 19 changes: `displayable` shows 12 prices at most in live mode (`max = 12`)
 | 44 | A bare number with unknown currency has a dot. | The popup has no conversion. | The popup shows `raw ?`. A tap on the popup opens the currency picker. |
 | 45 | A single frame (`minStableFrames = 1`) gives a false price. | A dot blinks. | The dot is small. The track must still match by IOU to stay. A false price lives at most 4 frames (rule 20 of the tracker). The locked state needs 6 agreeing frames. |
 | 46 | The user selects a dot, then the track vanishes. | The popup floats over nothing. | The popup shows only when the selected id is in the displayed list. If not, it is hidden. |
+
+## Price box and motion (Opus review 2)
+
+This list comes before the code.
+
+| # | Failure | Rule |
+|---|---|---|
+| M1 | The box of a price is the box of the full OCR line. The dot is not on the number when the line has other words ("特价 128元", "Price: 4,99 €"). | The box of a price is the union of the OCR elements that hold its text. If no element matches, use the part of the line box that matches the character position of the price. |
+| M2 | Two prices on one line have the same box. The overlap filter keeps only one. | Each price has its own box (M1), so the two boxes do not overlap. |
+| M3 | The raw text is in NFKC form and the OCR text is not (full-width digits, ￥). | Compare the NFKC form of the line and of each element. |
+| M4 | The camera moves between two OCR frames (about 3 each second). The new box does not overlap the old box (IoU below the limit). The price gets a new id: the dot blinks and the open popup closes. | Match in two passes. Pass 1: IoU. Then measure the median shift of the matched tracks and move the other tracks by it. Pass 2: IoU again, then the center distance (less than the box height) when the value is the same. |
+| M5 | No track matches in pass 1, so no shift is known. | Pass 2 also accepts a detection with the same value whose center is near the track center (less than 1.5 times the box height). |
+| M6 | Box smoothing of 0.5 adds lag at a low frame rate. | Smoothing factor 0.7 toward the new box. |
+| M7 | A missed track stays at its old place for 3 frames: a ghost dot. | A missed track moves with the median shift. Only a track seen in the last frame, or a held track, is drawn when it missed more than 1 frame. |
+| M8 | A median of zero tracks or of one outlier. | No shift when no track matched. The median of one value is that value. |
