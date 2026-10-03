@@ -190,3 +190,6 @@ The device is restored: font scale 1.0, night mode off, auto-rotate on, Force of
 
 ### Remaining open items
 QA-01 (partly), QA-11 (partly), QA-12, QA-13, QA-14. All are Minor.
+
+## Update: top bar, verified lock, gallery
+This part replaces the old Freeze and lock-and-freeze remarks above. The scan screen has a top bar (`source ▾ ⇄ home ▾` and the gear), a gallery button next to the shutter, and a verified lock on live chips (progress ring, then check mark, or warning mark and the hint `Not sure: take a photo`). A tap on a live chip no longer freezes the frame. Screenshots are in the E2E artifacts of `ScanE2ETest`: `topbar_before.png`, `topbar_after.png`, `lock_verifying.png`, `lock_locked.png`, `lock_unsure.png`, `lock_photo_agrees.png`, `gallery_picker_*.png`, `gallery_still_*.png`.

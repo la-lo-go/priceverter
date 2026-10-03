@@ -1,5 +1,8 @@
 package dev.lalogo.lensfx
 
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -7,6 +10,7 @@ import androidx.test.uiautomator.Until
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.regex.Pattern
@@ -127,6 +131,129 @@ class ScanE2ETest {
         File(dir, "report-scan-camera.json").writeText(r.toString(2))
         publish()
         assertEquals(true, shutter != null)
+    }
+
+
+    private fun nodes(n: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = if (n == null) emptySequence() else sequence {
+        yield(n)
+        for (i in 0 until n.childCount) yieldAll(nodes(n.getChild(i)))
+    }
+
+    /** TalkBack state of the first chip (`Verifying`, `Locked`, `Not sure`, `Selected`...). Read from the node tree. */
+    private fun chipState(): String? = nodes(instr.uiAutomation.rootInActiveWindow).firstOrNull { it.viewIdResourceName?.matches(Regex(".*chip_[0-9]+")) == true }?.let { c -> nodes(c).firstNotNullOfOrNull { it.stateDescription } }?.toString()
+
+    private fun waitState(state: String, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { if (chipState() == state) return true; Thread.sleep(150) }
+        return false
+    }
+
+    /** Compose puts the description of a merged clickable on its first child. */
+    private fun desc(tag: String) = device.wait(Until.findObject(By.res(tag)), 5_000L)?.let { it.contentDescription ?: it.children.firstOrNull()?.contentDescription }
+
+    /** Top bar: source (detected CNY), swap, then home and source change and the chip converts again. */
+    @Test
+    fun top_bar_swap() {
+        val r = JSONObject()
+        launch("02_cn_yuan_word.png")
+        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS)
+        val before = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc())
+        device.takeScreenshot(File(dir, "topbar_before.png"))
+        device.findObject(By.res("bar_swap"))?.click()
+        Thread.sleep(SETTLE_MS)
+        val after = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc())
+        device.takeScreenshot(File(dir, "topbar_after.png"))
+        r.put("before", before).put("after", after)
+        File(dir, "report-topbar.json").writeText(r.toString(2))
+        publish()
+        assertTrue(before.optString("source").contains("CNY") && before.optString("source").contains("detected"))
+        assertTrue(after.optString("home").contains("CNY") && after.optString("source") == "Source currency: " + before.optString("home").substringAfter(": "))
+        assertTrue(after.optString("chip") != before.optString("chip") && after.optString("chip").contains("about 128"))
+    }
+
+    /** Live lock: tap -> Verifying -> Locked, then the shutter must be Confirmed by photo. The ambiguous yen never gets strong frames: it ends Not sure with the hint. */
+    @Test
+    fun live_lock_and_photo_check() {
+        val r = JSONObject()
+        launch("02_cn_yuan_word.png")
+        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS)
+        chipNode()?.click()
+        val verifying = waitState("Verifying", 3_000L)
+        device.takeScreenshot(File(dir, "lock_verifying.png"))
+        val locked = waitState("Locked", 20_000L)
+        Thread.sleep(300L)
+        device.takeScreenshot(File(dir, "lock_locked.png"))
+        device.findObject(By.res("shutter"))?.click()
+        device.wait(Until.findObject(By.res("retake")), 15_000L)
+        val check = device.wait(Until.findObject(By.res("panel_check")), CHIP_WAIT)?.text
+        Thread.sleep(500L)
+        device.takeScreenshot(File(dir, "lock_photo_agrees.png"))
+        r.put("sawVerifying", verifying).put("locked", locked).put("photoCheck", check ?: JSONObject.NULL)
+        launch("10_amb_yen_500.png")
+        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS)
+        chipNode()?.click()
+        val unsure = waitState("Not sure", 30_000L)
+        val hint = device.wait(Until.findObject(By.res("hint_unsure")), 2_000L)?.text
+        device.takeScreenshot(File(dir, "lock_unsure.png"))
+        chipNode()?.click()
+        val unlocked = device.wait(Until.gone(By.res("hint_unsure")), 5_000L)
+        r.put("unsure", unsure).put("hint", hint ?: JSONObject.NULL).put("unlockedByTap", unlocked)
+        File(dir, "report-lock.json").writeText(r.toString(2))
+        publish()
+        assertTrue("locked", locked)
+        assertEquals("Confirmed by photo", check)
+        assertTrue("unsure", unsure && hint == "Not sure: take a photo" && unlocked)
+    }
+
+    private fun insertImage(asset: String): android.net.Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "lensfx_e2e_$asset")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/lensfx-e2e")
+        }
+        val uri = checkNotNull(instr.targetContext.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        instr.targetContext.contentResolver.openOutputStream(uri)!!.use { out -> instr.targetContext.assets.open("testimages/$asset").use { it.copyTo(out) } }
+        return uri
+    }
+
+    /** Gallery: the Photo Picker returns an image, and it goes through the still state machine (reading, chips, select, retake). */
+    @Test
+    fun gallery_pick() {
+        val r = JSONObject()
+        val uris = listOf("02_cn_yuan_word.png", "07_eu_499.png").map(::insertImage)
+        try {
+            // The picker (com.google.android.photopicker) names each thumbnail "Photo taken on ...". The order is not fixed, so each pick must give a price and the two picks must differ.
+            val panels = mutableListOf<String?>()
+            listOf(0 to "CNY|EUR", 1 to "CNY|EUR").forEach { (index, currency) ->
+                launch("11_neg_phone.png")
+                device.wait(Until.findObject(By.res("gallery")), CHIP_WAIT)
+                Thread.sleep(SETTLE_MS)
+                device.findObject(By.res("gallery"))?.click()
+                val thumbs = device.wait(Until.findObjects(By.desc(Pattern.compile("Photo taken.*"))), 15_000L)?.sortedWith(compareBy({ it.visibleBounds.top }, { it.visibleBounds.left }))
+                device.takeScreenshot(File(dir, "gallery_picker_$index.png"))
+                thumbs?.getOrNull(index)?.click()
+                // This picker build keeps a selection bar with a Done button.
+                device.wait(Until.findObject(By.text("Done")), 3_000L)?.click()
+                val still = device.wait(Until.findObject(By.res("retake")), 20_000L) != null
+                val chip = device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT) != null
+                Thread.sleep(SETTLE_MS)
+                val panel = panel("panel_raw")
+                device.takeScreenshot(File(dir, "gallery_still_$index.png"))
+                r.put("pick$index", JSONObject().put("thumbs", thumbs?.size ?: 0).put("still", still).put("chip", chip).put("panel", panel ?: JSONObject.NULL).put("expectedCurrency", currency))
+                chipNode()?.click()
+                retake(r)
+                panels += panel
+                assertTrue("pick $index: $r", still && chip && Regex(currency).containsMatchIn(panel.orEmpty()))
+            }
+            assertTrue("the two picks must differ: $panels", panels[0] != panels[1])
+        } finally {
+            uris.forEach { instr.targetContext.contentResolver.delete(it, null, null) }
+            File(dir, "report-gallery.json").writeText(r.toString(2))
+            publish()
+        }
     }
 
     private fun publish() {

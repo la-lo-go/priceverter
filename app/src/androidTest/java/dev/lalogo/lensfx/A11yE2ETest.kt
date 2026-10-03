@@ -64,7 +64,7 @@ class A11yE2ETest {
         val violations = JSONArray()
         val screenRect = Rect(0, 0, device.displayWidth, device.displayHeight)
         val list = JSONArray()
-        nodes.filter { it.isClickable || id(it)?.let { i -> i.startsWith("panel_") || i.startsWith("chip_") } == true }.forEach { n ->
+        nodes.filter { it.isClickable || id(it)?.let { i -> i.startsWith("panel_") || i.startsWith("chip_") || i.startsWith("bar_") } == true }.forEach { n ->
             val b = Rect().also(n::getBoundsInScreen)
             val o = JSONObject().put("id", id(n) ?: "?").put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
                 .put("state", n.stateDescription?.toString() ?: "").put("live", n.liveRegion).put("clickable", n.isClickable)
@@ -75,7 +75,7 @@ class A11yE2ETest {
                 if (!labeled(n)) violations.put("$screen $tag: clickable node has no text and no description")
             }
             if (!screenRect.contains(b)) violations.put("$screen $tag: bounds $b are outside the screen")
-            if (tag.startsWith("chip_") || tag in listOf("panel_raw")) {
+            if (tag.startsWith("chip_") || tag.startsWith("bar_") || tag in listOf("panel_raw", "panel_check")) {
                 val ratio = contrast(shot, b)
                 o.put("contrast", ratio)
                 if (ratio < AA) violations.put("$screen $tag: contrast ${"%.2f".format(ratio)}:1 is under $AA:1")
@@ -104,6 +104,9 @@ class A11yE2ETest {
             val chip = device.wait(Until.findObject(By.res(java.util.regex.Pattern.compile("chip_[0-9]+"))), 30_000L)
             Thread.sleep(2_500L)
             val screens = JSONArray().put(capture(name, "scan"))
+            device.findObject(By.res(java.util.regex.Pattern.compile("chip_[0-9]+")))?.click()
+            Thread.sleep(6_000L)
+            screens.put(capture(name, "scan_locked"))
             device.findObject(By.res("shutter"))?.click()
             device.wait(Until.findObject(By.res("retake")), 15_000L)
             device.wait(Until.findObject(By.res(java.util.regex.Pattern.compile("chip_[0-9]+"))), 30_000L)
