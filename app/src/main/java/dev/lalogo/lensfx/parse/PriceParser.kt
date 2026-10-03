@@ -16,7 +16,7 @@ data class PriceCandidate(
 private const val LONE_DIGITS = 6
 private const val MARK = "¥|€|\\$|£|₩|฿|₹|元|块|円|원|CNY|RMB|EUR|JPY|USD|GBP|KRW"
 /** OCR reads "$" as "S" (failure 35): an upper-case S not after a letter, just before a digit. */
-private val DOLLAR_AS_S = Regex("(?<![A-Za-z])S(?=\d)")
+private val DOLLAR_AS_S = Regex("(?<![A-Za-z])S(?=\\d)")
 
 private val NUM = Regex("(?<![A-Za-z0-9.,])[\\dOolIS][\\dOolIS.,]*+(?![A-Za-z])")
 private val PRE = Regex("(?<![A-Za-z])($MARK)(?![A-Za-z])\\s*$", RegexOption.IGNORE_CASE)
