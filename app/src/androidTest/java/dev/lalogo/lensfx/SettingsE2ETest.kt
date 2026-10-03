@@ -40,6 +40,8 @@ class SettingsE2ETest {
         steps += o
     }
 
+    private fun <T> retry(block: () -> T): T? = runCatching(block).recoverCatching { block() }.getOrNull()
+
     private fun click(tag: String) = find(tag)!!.click()
 
     @Test
@@ -73,21 +75,28 @@ class SettingsE2ETest {
         step("force_offline") {
             click("settings_button")
             click("switch_offline")
+            Thread.sleep(500)
+            val label = find("rates_status")?.text
             shot("04_settings_offline")
-            click("settings_back")
-            val label = find("panel_offline", 15_000L)?.text
-            shot("05_scan_offline")
-            (label?.startsWith("Offline") == true) to label
+            (label?.contains("offline") == true) to label
         }
-        step("theme_dark") {
-            click("settings_button")
+        step("theme_light_dark_font2") {
+            click("theme_LIGHT")
+            Thread.sleep(500)
+            shot("05_settings_light")
             click("theme_DARK")
             Thread.sleep(500)
             shot("06_settings_dark")
-            click("settings_back")
-            Thread.sleep(500)
-            shot("07_scan_dark")
-            true to "see 06_settings_dark.png and 07_scan_dark.png"
+            device.executeShellCommand("settings put system font_scale 2.0")
+            Thread.sleep(2_000)
+            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
+            Thread.sleep(1_000)
+            shot("07_settings_font2_dark")
+            val bounds = retry { find("theme_SYSTEM")!!.visibleBounds }
+            device.executeShellCommand("settings put system font_scale 1.0")
+            Thread.sleep(3_000)
+            retry { click("settings_back") }
+            (bounds != null && bounds.height() <= bounds.width()) to "Auto segment bounds at font 2.0: $bounds; see 05, 06 and 07 screenshots"
         }
         val report = JSONObject().put("summary", "${steps.count { it.optBoolean("matches") }}/${steps.size} steps matched").put("steps", JSONArray(steps))
         File(dir, "report-settings.json").writeText(report.toString(2))

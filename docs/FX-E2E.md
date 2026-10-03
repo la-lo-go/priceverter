@@ -6,7 +6,7 @@ This list comes before the test code, as the project rules require. Each scenari
 ## Method
 - Test class: `app/src/androidTest/java/dev/lalogo/lensfx/FxE2ETest.kt`.
 - The test calls `RatesRepository` directly. It uses a new cache file in the app cache folder for each scenario.
-- A fake `fetch` and a fake `now` inject the failures in scenarios 1 to 7. The fake `now` is a variable that the test moves forward.
+- A fake `fetch` and a fake `now` inject the failures in scenarios 1 to 7 (including 3b). The fake `now` is a variable that the test moves forward.
 - Scenarios 8 and 9 use the DEFAULT `fetch` (real network).
 - A mismatch does not fail the test. The test fails only if a scenario gives no result.
 
@@ -15,13 +15,14 @@ This list comes before the test code, as the project rules require. Each scenari
 |---|---|---|---|
 | 1 | network_ok | Fake `fetch` returns valid JSON. Empty cache. | `source` is NETWORK. The cache file exists. |
 | 2 | fetch_throws_uses_cache | Load once with a good fetch. Then `fetch` throws. The fake clock moves forward 1 hour, then 3 hours. | `source` is CACHE. `ageMillis` grows with the fake clock. |
-| 3 | bad_json_uses_cache | Load once with a good fetch. Then `fetch` returns text that is not valid rates JSON. | `source` is CACHE. The cache file is not damaged. |
+| 3 | bad_json_uses_cache | Load once with a good fetch. The fake clock moves 13 hours forward (the cache is stale). Then `fetch` returns text that is not valid rates JSON. | `source` is CACHE. The cache file is not damaged. |
+| 3b | fresh_cache_skips_network | Load once with a good fetch. Then load again with a `fetch` that counts calls. The fake clock stays at 0, then moves 13 hours forward. | While the cache is younger than 12 hours: `source` is CACHE and `fetch` is not called. After 13 hours: `source` is NETWORK and `fetch` is called once. |
 | 4 | no_cache_uses_seed | No cache file. `fetch` throws. The seed is the real `rates-seed.json` asset of the app (read with the target context). | `source` is SEED. |
 | 5 | no_cache_no_seed | No cache file. The seed gives `null`. `fetch` throws. | The result is a failure. |
 | 6 | corrupt_cache_uses_seed | The cache file has broken text. `fetch` throws. The seed is the real asset. | `source` is SEED. |
 | 7 | convert_sanity | Rates from scenario 1 and from the seed asset. | CNY to EUR and JPY to EUR give a result in a sane range. An unknown currency gives `null`. |
 | 8 | airplane_mode | Real airplane mode on the emulator. DEFAULT `fetch`. A cache exists from a fake load, or the seed is used. | `source` is CACHE or SEED, never NETWORK. The test turns airplane mode off in a `finally` block. |
-| 9 | real_network | Default `fetch`. Airplane mode off. Skip, and record status `skipped`, if the emulator has no internet. | First load gives NETWORK. A second load later gives a smaller age than the age of the old cache. |
+| 9 | real_network | Default `fetch`. Airplane mode off. Skip, and record status `skipped`, if the emulator has no internet. | The old cache is 13 hours old, so the first load gives NETWORK. A second load gives the same fresh rates with no new network call (12-hour rule). |
 
 ## Sane ranges for scenario 7
 The test does not compare to exact market rates. It checks that 100 CNY is 5 to 30 EUR and 10000 JPY is 30 to 200 EUR.

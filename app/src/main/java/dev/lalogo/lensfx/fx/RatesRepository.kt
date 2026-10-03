@@ -18,7 +18,7 @@ class RatesRepository(
 
     suspend fun load(): Result<Rates> = lock.withLock {
         withContext(Dispatchers.IO) {
-            network() ?: cache() ?: seedRates()
+            cache()?.takeIf { it.ageMillis(now()) < FRESH_MILLIS } ?: network() ?: cache() ?: seedRates()
         }?.let(Result.Companion::success) ?: Result.failure(IllegalStateException("No rates: network, cache and seed failed"))
     }
 
@@ -35,4 +35,8 @@ class RatesRepository(
     private fun cache(): Rates? = runCatching { cacheFile.readText() }.getOrNull()?.let { parseRates(it, RatesSource.CACHE, 0) }
 
     private fun seedRates(): Rates? = runCatching { seed() }.getOrNull()?.let { parseRates(it, RatesSource.SEED, 0) }
+
+    private companion object {
+        const val FRESH_MILLIS = 12 * 60 * 60 * 1000L
+    }
 }

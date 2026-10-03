@@ -74,9 +74,19 @@ class FxE2ETest {
         },
         "3_bad_json_uses_cache" to {
             val (r, file) = primed(fetch = { "<html>not json</html>" })
+            clock += 13 * HOUR // stale cache: the repository must try the network
             val before = file.readText()
             val got = r.rates()
             Out(got.source == RatesSource.CACHE && file.readText() == before, "source=${got.source} cacheUnchanged=${file.readText() == before}")
+        },
+        "3b_fresh_cache_skips_network" to {
+            var calls = 0
+            val (r, _) = primed(fetch = { calls++; GOOD })
+            val fresh = r.rates()
+            val callsFresh = calls
+            clock += 13 * HOUR
+            val stale = r.rates()
+            Out(fresh.source == RatesSource.CACHE && callsFresh == 0 && stale.source == RatesSource.NETWORK && calls == 1, "freshSource=${fresh.source} callsFresh=$callsFresh staleSource=${stale.source} calls=$calls")
         },
         "4_no_cache_uses_seed" to {
             val got = repo(seedAsset).rates()
@@ -115,10 +125,10 @@ class FxE2ETest {
             if (!waitFor(true)) {
                 Out(false, "emulator has no network", skipped = true)
             } else {
-                // Cache is 2 hours old. The real clock is used for the next loads.
+                // Cache is 13 hours old (stale). The real clock is used for the next loads.
                 val realNow = System.currentTimeMillis()
                 val file = cacheFile()
-                RatesRepository(file, { null }, { GOOD }) { realNow - 2 * HOUR }.rates()
+                RatesRepository(file, { null }, { GOOD }) { realNow - 13 * HOUR }.rates()
                 val r = RatesRepository(file, seedAsset)
                 val first = r.rates()
                 if (first.source != RatesSource.NETWORK) {
@@ -126,9 +136,9 @@ class FxE2ETest {
                 } else {
                     Thread.sleep(2_000)
                     val ageFirst = first.ageMillis(System.currentTimeMillis())
-                    val second = r.rates()
+                    val second = r.rates() // the first load is fresh now: no second network call
                     val ageSecond = second.ageMillis(System.currentTimeMillis())
-                    Out(second.source == RatesSource.NETWORK && ageSecond < ageFirst, "first=${first.source} ageFirstMs=$ageFirst secondAgeMs=$ageSecond date=${second.date}")
+                    Out(second.source == RatesSource.CACHE && ageSecond >= ageFirst, "first=${first.source} ageFirstMs=$ageFirst secondAgeMs=$ageSecond date=${second.date}")
                 }
             }
         },

@@ -6,8 +6,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -19,9 +21,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.lalogo.lensfx.R
 import java.text.Normalizer
@@ -57,11 +63,16 @@ fun CurrencyPicker(
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (shown.indexOf(selected) + if (showAuto) 1 else 0).coerceAtLeast(0),
     )
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
+            shape = MaterialTheme.shapes.small,
             label = { Text(stringResource(R.string.picker_search)) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("currency_search"),
         )
@@ -73,9 +84,11 @@ fun CurrencyPicker(
     }
 }
 
+/** The selected row has a filled background, bold text and a check mark. */
 @Composable
 private fun PickerRow(label: String, isSelected: Boolean, tag: String, onClick: () -> Unit) = ListItem(
-    headlineContent = { Text(label) },
-    trailingContent = { if (isSelected) Text("✓", modifier = Modifier.clearAndSetSemantics {}) },
-    modifier = Modifier.selectable(isSelected, onClick = onClick).testTag(tag),
+    headlineContent = { Text(label, fontWeight = if (isSelected) FontWeight.Bold else null) },
+    trailingContent = { if (isSelected) Text("✓", fontWeight = FontWeight.Bold, modifier = Modifier.clearAndSetSemantics {}) },
+    colors = ListItemDefaults.colors(containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+    modifier = Modifier.padding(horizontal = 12.dp).clip(MaterialTheme.shapes.small).selectable(isSelected, role = Role.RadioButton, onClick = onClick).testTag(tag),
 )

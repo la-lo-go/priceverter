@@ -7,9 +7,9 @@ This list comes before the code (project rule). Each item maps to `SettingsRepos
 | 1 | The DataStore file is corrupted or unreadable. | A `ReplaceFileCorruptionHandler` replaces the file with empty preferences. A read error that remains is caught in the flow and the flow emits the defaults. The app does not crash. |
 | 2 | First run (no stored values). | Home currency is the currency of the device locale, or EUR when the locale has no currency. Source currency is Auto. Force offline is off. Theme is System. |
 | 3 | A stored currency code is not in the rates. | The setting stays as stored. Chips show the raw value and `?`. The picker list adds the stored code, so the user can see it. |
-| 4 | Force offline is on and a network exists. | The fetch function throws at once. No network call is made. The repository uses the cache, then the seed. The panel shows `Offline` and the rate age. |
-| 5 | The user changes force offline while the app runs. | `AppContainer` reloads the rates when the flag changes. The rates state and the panel update. |
-| 6 | Force offline is turned off and the network is down. | The reload falls back to the cache, then the seed. The panel stays `Offline`. |
+| 4 | Force offline is on and a network exists. | The fetch function throws at once. No network call is made. The repository uses the cache, then the seed. Settings shows the rate age and `offline`. |
+| 5 | The user changes force offline while the app runs. | `AppContainer` reloads the rates when the flag changes. The rates state and the Settings row update. |
+| 6 | Force offline is turned off and the network is down. | The reload falls back to the cache, then the seed. The Settings row keeps the cache or seed source text. |
 | 7 | The user changes the theme. | The activity does not restart. Compose recomposes with the new colors. The system bar icons follow the theme. |
 | 8 | The user presses back in the settings screen. | The scan screen shows again. The scan state is not lost (the `ScanViewModel` lives in the activity). |
 | 9 | The user presses back on the scan screen. | The system handles back (the app closes). |
@@ -22,3 +22,25 @@ This list comes before the code (project rule). Each item maps to `SettingsRepos
 | 16 | The rates are not loaded when the settings screen opens. | The picker lists only the current value. The list fills when the rates arrive. |
 
 E2E verification: `SettingsE2ETest` resets the app data, opens the settings, changes the home currency to USD with the picker, goes back and checks the chip description. It turns force offline on and checks the `Offline` label. It sets the theme to Dark. It writes `report-settings.json` and screenshots. A mismatch goes to the report. It does not fail the test. The test asserts only that a result was produced.
+
+## Settings redesign
+
+This list comes before the redesign code. Each item maps to `SettingsScreen`, `CurrencyPicker` or `LensFxTheme`.
+
+| # | Failure or edge case | Expected behavior |
+|---|---|---|
+| 17 | Dynamic color is not available (Android 11 or older). | `minSdk` is 35. Dynamic color is always available. The app has no dynamic color switch and no fallback seed palette. A fallback adds code that no device can run (YAGNI). Add both if `minSdk` goes below 31. |
+| 18 | The help text of a row is long and the font scale is 2.0. | Help text wraps to more lines. The row grows in height. No text is cut. The switch stays visible at the end of the row. |
+| 19 | A theme label wraps at font scale 2.0. | Labels are short (`Auto`, `Light`, `Dark`) and use one line with `maxLines = 1`. The label never breaks inside a word. |
+| 20 | The user opens a link row and no browser or mail app exists. | The app has no link rows. About has only the version line, the Privacy row and a library list. No intent leaves the app. |
+| 21 | The privacy text file is missing or unreadable. | The read is wrapped in `runCatching`. The dialog shows a short fallback sentence. The app does not crash. |
+| 22 | The version string is missing (`PackageInfo` fails). | The version line shows `?` as the version. The app does not crash. |
+| 23 | The Privacy dialog is open and the device rotates. | The dialog state survives (`rememberSaveable`). Long text scrolls inside the dialog. |
+| 24 | The screen is wider than 760 dp (tablet, landscape). | The content is centered and limited to 760 dp. The top bar stays full width. |
+| 25 | The currency picker is open at font scale 2.0. | Rows grow in height. The selected row keeps a visible mark that does not depend on color alone (check icon and bold text). |
+| 26 | A stored currency code has no `Currency` data. | The row shows the raw code. The supporting text shows the raw code. No crash. |
+| 27 | The rates are not loaded when the settings screen shows the rates status. | The row shows `Rates not loaded yet`. It updates when the rates arrive. |
+| 28 | The rates age is under one minute, or the clock moved back. | `ageMillis` is never negative. The row shows `just now`. |
+| 29 | Force offline is on, or the rates come from the built-in seed. | The row adds `offline` or `built-in rates` after the age. Fresh network or cache rates add no source text. |
+
+E2E verification for the redesign: `SettingsE2ETest` reads the `rates_status` row (not the scan panel) after force offline is on. It saves screenshots of settings in light, dark and font scale 2.0, and checks that the `Auto` theme segment is not taller than wide.

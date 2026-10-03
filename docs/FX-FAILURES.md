@@ -39,3 +39,14 @@ Order of sources: NETWORK, then CACHE, then SEED.
 | Injected corrupted cache file | 10 |
 | Injected `seed` returns null and no cache | 12 |
 | Injected clock before `fetchedAtMillis` | 18 |
+
+## Refresh limit (added after user feedback)
+
+The repository does not use the network when the cache is less than 12 hours old. The app then makes at most about two network calls each day.
+
+| # | Failure | Rule |
+|---|---|---|
+| 21 | The cache age is exactly 12 hours. | The cache is stale. Try the network. |
+| 22 | The device clock goes back, so the cache looks new for a long time. | `ageMillis` never returns a negative value, so the cache counts as fresh. The user can still see the age in Settings. Accepted risk. |
+| 23 | The cache is fresh but the user changes the home currency. | Rates do not depend on the home currency, so no new call is needed. |
+| 24 | The cache is fresh and the network is down. | No call is made. The cache is used. |

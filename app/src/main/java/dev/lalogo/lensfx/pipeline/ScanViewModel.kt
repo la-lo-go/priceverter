@@ -94,13 +94,18 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     fun reportError(message: String) = _state.update { it.copy(error = message) }
 
-    /** Tap on a chip: lock it, or unlock it when it is already locked (item 12). */
-    fun toggleLock(id: Int) {
+    /** Tap on a chip: lock and freeze together, or resume when the chip is already locked (QA-08). */
+    fun tap(id: Int) {
         val locked = _state.value.items.firstOrNull { it.price.id == id }?.price?.locked == true
-        if (locked) tracker.unlock() else tracker.lock(id)
-        _state.update { s -> s.copy(items = s.items.map { i -> i.copy(price = i.price.copy(locked = i.price.id == id && !locked)) }) }
+        if (locked) resume() else { tracker.lock(id); _state.update { s -> s.copy(frozen = true, frame = lastFrame ?: s.frame, items = s.items.map { i -> i.copy(price = i.price.copy(locked = i.price.id == id)) }) } }
     }
 
-    /** Freeze stops analysis and keeps the last frame and chips (item 11). A second call resumes. */
-    fun toggleFreeze() = _state.update { it.copy(frozen = !it.frozen, frame = if (it.frozen) it.frame.takeIf { staticJob != null } else lastFrame ?: it.frame) }
+    /** Unlock and go live again. The static debug path keeps its one frame. */
+    fun resume() {
+        tracker.unlock()
+        _state.update { s -> s.copy(frozen = false, frame = s.frame.takeIf { staticJob != null }, items = s.items.map { i -> i.copy(price = i.price.copy(locked = false)) }) }
+    }
+
+    /** Unclear currency choice from the scan screen (QA-04). */
+    fun setSource(code: String) { viewModelScope.launch { container.settingsRepository.setSource(code) } }
 }
