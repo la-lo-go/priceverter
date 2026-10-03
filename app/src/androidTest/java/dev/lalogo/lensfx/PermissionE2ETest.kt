@@ -70,7 +70,15 @@ class PermissionE2ETest {
 
     private val denyButton = By.text(Pattern.compile("Don.t allow"))
 
-    private fun dialogDeny() = (device.wait(Until.findObject(denyButton), WAIT) ?: error("no system dialog")).click()
+    /** The system dialog can ignore a click during its enter animation. Click until the dialog is gone. */
+    private fun dialogDeny() {
+        repeat(5) {
+            val b = device.wait(Until.findObject(denyButton), WAIT) ?: if (it == 0) error("no system dialog") else return
+            b.click()
+            if (device.wait(Until.gone(denyButton), 2_000) == true) return
+        }
+        error("system dialog did not close")
+    }
 
     private fun waitAppDead() {
         repeat(20) { if (sh("pidof $PKG").isNotBlank()) Thread.sleep(250) }

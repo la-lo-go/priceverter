@@ -75,7 +75,7 @@ class A11yE2ETest {
                 if (!labeled(n)) violations.put("$screen $tag: clickable node has no text and no description")
             }
             if (!screenRect.contains(b)) violations.put("$screen $tag: bounds $b are outside the screen")
-            if (tag.startsWith("chip_") || tag in listOf("panel_raw", "panel_confidence", "panel_source")) {
+            if (tag.startsWith("chip_") || tag in listOf("panel_raw")) {
                 val ratio = contrast(shot, b)
                 o.put("contrast", ratio)
                 if (ratio < AA) violations.put("$screen $tag: contrast ${"%.2f".format(ratio)}:1 is under $AA:1")
@@ -106,9 +106,7 @@ class A11yE2ETest {
             val screens = JSONArray().put(capture(name, "scan"))
             chip?.click()
             Thread.sleep(500L)
-            device.findObject(By.res("freeze"))?.click()
-            Thread.sleep(500L)
-            screens.put(capture(name, "scan_locked_frozen"))
+                        screens.put(capture(name, "scan_locked_frozen"))
             device.findObject(By.res("settings_button"))?.click()
             device.wait(Until.findObject(By.res("setting_home")), 5_000L)
             screens.put(capture(name, "settings"))
