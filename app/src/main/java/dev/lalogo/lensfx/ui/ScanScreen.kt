@@ -84,7 +84,7 @@ private const val SOURCE = "source"
 private const val HOME = "home"
 private const val PRICE = "price"
 private val DOT_SIZE = 14.dp
-private val DOT_LIFT = 7.dp
+private val POPUP_GAP = 8.dp
 private val DOT_COLORS = mapOf(Level.HIGH to Color(0xFF2E7D32), Level.MEDIUM to Color(0xFFF9A825), Level.LOW to Color(0xFFC62828))
 
 private fun money(value: Double, code: String) = NumberFormat.getCurrencyInstance().apply { currency = Currency.getInstance(code) }.format(value)
@@ -180,16 +180,16 @@ private fun ScanItem.visible(w: Int, h: Int, fit: Triple<Float, Float, Float>) =
     (dx + (price.box.left + price.box.right) / 2 * s) in 0f..w.toFloat() && (dy + (price.box.top + price.box.bottom) / 2 * s) in 0f..h.toFloat()
 }
 
-/** Dots mode. A dot of 14 dp sits on the top edge of the price box. Its target is 48 dp. A tap shows ONE popup with the conversion; a second tap, a tap on the popup or a tap elsewhere hides it. Dots do not lock (docs/SCAN-FAILURES.md, Opus review). */
+/** Dots mode. A dot of 14 dp sits on the center of the price box (the number only, docs/TRACKING-FAILURES.md M1). Its target is 48 dp. A tap shows ONE popup with the conversion; a second tap, a tap on the popup or a tap elsewhere hides it. Dots do not lock (docs/SCAN-FAILURES.md, Opus review). */
 @Composable
 private fun Dots(all: List<ScanItem>, fw: Int, fh: Int, home: String, popupId: Int?, onDot: (Int) -> Unit, onHide: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val w = constraints.maxWidth
     val h = constraints.maxHeight
     val (scale, dx, dy) = fit(w, h, fw, fh)
     val items = all.filter { it.visible(w, h, Triple(scale, dx, dy)) }
-    val lift = with(LocalDensity.current) { DOT_LIFT.toPx() }
+    val gap = with(LocalDensity.current) { POPUP_GAP.roundToPx() }
     fun cx(i: ScanItem) = dx + (i.price.box.left + i.price.box.right) / 2 * scale
-    fun cy(i: ScanItem) = dy + i.price.box.top * scale - lift
+    fun cy(i: ScanItem) = dy + (i.price.box.top + i.price.box.bottom) / 2 * scale
     if (popupId != null) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onHide))
     items.withIndex().sortedBy { (_, i) -> i.price.id == popupId || i.price.lockState != LockState.NONE }.forEach { (index, i) ->
         val on = i.price.id == popupId || i.price.lockState != LockState.NONE
@@ -216,9 +216,11 @@ private fun Dots(all: List<ScanItem>, fw: Int, fh: Int, home: String, popupId: I
         Surface(
             Modifier.layout { m, c ->
                 val p = m.measure(c)
-                val gap = (MIN_TOUCH / 2).roundToPx()
-                val above = cy(i).roundToInt() - gap - p.height
-                layout(p.width, p.height) { p.place((cx(i) - p.width / 2).roundToInt().coerceIn(0, maxOf(0, w - p.width)), (if (above < 0) cy(i).roundToInt() + gap else above).coerceIn(0, maxOf(0, h - p.height))) }
+                // Above the price box (and above the 48 dp dot target), else below it. It never covers the number.
+                val top = minOf(dy + i.price.box.top * scale, cy(i) - MIN_TOUCH.toPx() / 2).roundToInt()
+                val bottom = maxOf(dy + i.price.box.bottom * scale, cy(i) + MIN_TOUCH.toPx() / 2).roundToInt()
+                val y = if (top - gap - p.height >= 0) top - gap - p.height else bottom + gap
+                layout(p.width, p.height) { p.place((cx(i) - p.width / 2).roundToInt().coerceIn(0, maxOf(0, w - p.width)), y.coerceIn(0, maxOf(0, h - p.height))) }
             }.testTag("dot_popup").semantics(mergeDescendants = true) { contentDescription = popupSpeech; liveRegion = LiveRegionMode.Polite }.clickable(onClick = onHide),
             shape = RoundedCornerShape(16.dp),
             color = (if (locked) colors.tertiaryContainer else colors.surfaceContainerHigh).copy(alpha = CHIP_ALPHA),

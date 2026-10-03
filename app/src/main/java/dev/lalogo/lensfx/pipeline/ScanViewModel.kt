@@ -19,6 +19,7 @@ import dev.lalogo.lensfx.tracking.TrackedPrice
 import dev.lalogo.lensfx.tracking.dedupeOverlapping
 import dev.lalogo.lensfx.tracking.displayable
 import dev.lalogo.lensfx.ocr.OcrLine
+import dev.lalogo.lensfx.ocr.boxOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Job
@@ -105,7 +106,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun detections(lines: List<OcrLine>): List<Detection> {
         val ctx = ParseContext(country = container.country, sourceCurrency = settings.value.sourceCurrency)
-        return lines.flatMap { l -> parsePrices(listOf(l.text), ctx).map { Detection(it, l.box, l.confidence) } }
+        return lines.flatMap { l -> parsePrices(listOf(l.text), ctx).map { Detection(it, l.boxOf(it.raw), l.confidence) } }
             .dedupeOverlapping()
     }
 
