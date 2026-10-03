@@ -84,3 +84,21 @@ Rule 21 is now looser. A bare number with no currency mark is a candidate when o
 | # | Failure found on the phone | Rule |
 |---|---|---|
 | 35 | OCR read the handwritten "$8000,00" as "S8o00,0". The S became the digit 5, so the price was 58000 (ten times too big, with the source currency). | An upper-case S that is not after a letter and is just before a digit is the symbol "$". |
+
+## General review (Opus review 4)
+
+| # | Failure | Rule |
+|---|---|---|
+| 36 | "1 299,00 €" (space as thousands mark, common in France) gave 299,00. NFKC turns a no-break space into a space. | A group of 1 to 3 digits, one space, then exactly 3 digits (and an optional decimal part) is one number. |
+| 37 | "1'299.00" (apostrophe as thousands mark, Switzerland) gave 299.00. | An apostrophe between a digit and exactly 3 digits is removed. |
+| 38 | A bare number with Auto source had no currency, so the user had to choose it. | When the source is Auto, a bare number takes the currency of the network country. It stays ambiguous with certainty 0.3. |
+
+Known risk of rule 36: "2 100" (a count, a space, a 3-digit number) becomes 2100. A unit or a multiplier ("2 x 100", "2 100g") still stops it.
+
+## More currency marks (Opus review 4)
+
+| # | Failure | Rule |
+|---|---|---|
+| 39 | The rates cover about 160 currencies, but the parser knew only 7 symbols and 8 codes. "50.000 ₫", "₱120", "R$ 25,90", "THB 120" had no currency. | Add the symbols of common travel countries (₫ ₱ ₺ ₪ ₴ ₽ R$ HK$ NT$ S$ A$ C$ US$ zł Kč Rp RM) and a list of travel ISO codes. A longer symbol wins over a shorter one ("R$" before "$"). |
+| 40 | A 3-letter word that is an ISO code by chance ("TOP 10", "ALL 50% off"). | Only a curated list of travel codes is a mark, not all ISO codes. |
+| 41 | "kr" is SEK, NOK, DKK or ISK. "Rs" is INR, PKR, LKR or NPR. | Not a mark. The number stays bare (source currency or country currency). |

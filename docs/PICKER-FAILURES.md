@@ -26,3 +26,16 @@ API: `CurrencyPicker(selected, options, allowAuto, onSelect, onDismiss)`, `curre
 | 18 | The query is not empty. | The `Auto` item is hidden. `Auto` is not a currency and does not match a search. |
 | 19 | TalkBack reads an item. | The item reads the label, and "selected" when it has the mark. The mark has no own description. |
 | 20 | `options` has duplicate codes. | The list shows each code one time. The key of the item is the code. |
+
+## No Auto, suggestions and flags (Opus review 4)
+
+This list comes before the code.
+
+| # | Failure | Rule |
+|---|---|---|
+| A1 | "Auto" did not say which currency the app used. | There is no Auto row. The bar and the settings always show one real currency. When the user did not choose one, it is the currency of the network country, and the settings row says "from your location (country)". |
+| A2 | Without a network country (Wi-Fi only, no SIM) there is no location currency. | Use the home currency. The bar then shows the same code on both sides, so the user sees that a choice is needed. |
+| A3 | The user flies to a new country. The old source currency stays and bare numbers convert wrong. | When the network country changes, the chosen source is cleared, so the new location currency is used. A notice shows the new currency for 4 seconds. No notice on the first start. |
+| A4 | The user searches by country name ("Japón", "Vietnam"). | The search also matches the country name of the code (first two letters), in the device language. |
+| A5 | A code with no country (XAU, XDR, XOF) has no flag. | Show no flag. EUR shows the EU flag. |
+| A6 | A long list makes the common currencies hard to find. | A "Suggested" group comes first when the search is empty: location currency, home currency, current choice. |

@@ -65,8 +65,21 @@ class ParseE2ETest {
         // Bare numbers (docs/PARSE-FAILURES.md rule 35) with no source currency: one candidate each, currency null, ambiguous.
         val bare = listOf("12.50", "1,299", "88", "4.99").associateWith { parsePrices(listOf(it), ParseContext()).let { c -> c.size == 1 && c[0].currency == null && c[0].ambiguous } }
         val bareOk = bare.values.all { it }
+        // Opus review 4: thousands marks with a space or an apostrophe (PARSE-FAILURES 36, 37), "S" read for "$" (35), country currency for a bare number (38).
+        val review = mapOf(
+            "1 299,00 €" to (parsePrices(listOf("1 299,00 €")).singleOrNull()?.let { it.amount.compareTo(java.math.BigDecimal("1299.00")) == 0 && it.currency == "EUR" } == true),
+            "1'299.00 CHF" to (parsePrices(listOf("Fr. 1'299.00")).singleOrNull()?.let { it.amount.compareTo(java.math.BigDecimal("1299.00")) == 0 } == true),
+            "S8000,00" to (parsePrices(listOf("S8000,00")).singleOrNull()?.let { it.currency == "USD" && it.amount.compareTo(java.math.BigDecimal("8000.00")) == 0 } == true),
+            "50.000 ₫" to (parsePrices(listOf("50.000 ₫")).singleOrNull()?.let { it.currency == "VND" && it.amount.toInt() == 50000 } == true),
+            "R$ 25,90" to (parsePrices(listOf("R$ 25,90")).singleOrNull()?.let { it.currency == "BRL" && it.amount.compareTo(java.math.BigDecimal("25.90")) == 0 } == true),
+            "HK$88" to (parsePrices(listOf("HK$88")).singleOrNull()?.currency == "HKD"),
+            "THB 120" to (parsePrices(listOf("THB 120")).singleOrNull()?.currency == "THB"),
+            "TOP 10 is noise" to parsePrices(listOf("TOP 10 deals")).isEmpty(),
+            "JP bare 1,980" to (parsePrices(listOf("1,980"), ParseContext(country = "JP")).singleOrNull()?.currency == "JPY"),
+        )
+        val reviewOk = review.values.all { it }
         val passed = results.count { it.getBoolean("pass") }
-        val report = JSONObject().put("summary", "$passed/${results.size} passed, noise ${if (noiseOk) "ok" else "FAIL"}, bare ${if (bareOk) "ok" else "FAIL"}").put("passed", passed).put("total", results.size).put("noise", JSONObject(noise)).put("noiseOk", noiseOk).put("bare", JSONObject(bare.mapValues { it.value })).put("bareOk", bareOk).put("results", JSONArray(results))
+        val report = JSONObject().put("summary", "$passed/${results.size} passed, noise ${if (noiseOk) "ok" else "FAIL"}, bare ${if (bareOk) "ok" else "FAIL"}").put("passed", passed).put("total", results.size).put("noise", JSONObject(noise)).put("noiseOk", noiseOk).put("bare", JSONObject(bare.mapValues { it.value })).put("bareOk", bareOk).put("review", JSONObject(review.mapValues { it.value })).put("reviewOk", reviewOk).put("results", JSONArray(results))
         val dir = File(instr.context.getExternalFilesDir("e2e-parse"), "").apply { mkdirs() }
         File(dir, "report-parse.json").writeText(report.toString(2))
         val device = UiDevice.getInstance(instr)
@@ -76,5 +89,6 @@ class ParseE2ETest {
         assertEquals(manifest.length(), results.size)
         assertTrue("noise lines gave candidates: $noise", noiseOk)
         assertTrue("bare lines: $bare", bareOk)
+        assertTrue("review lines: $review", reviewOk)
     }
 }

@@ -1,4 +1,6 @@
 import java.net.URL
+import java.time.Instant
+import java.time.ZoneOffset
 
 plugins {
     alias(libs.plugins.android.application)
@@ -130,14 +132,19 @@ val generateRatesSeed = tasks.register("generateRatesSeed") {
     doLast {
         val now = System.currentTimeMillis()
         val fallback = """{"base":"EUR","date":"2026-01-01","fetchedAtMillis":1767225600000,"rates":{"EUR":1.0,"USD":1.17,"CNY":8.2,"JPY":183.0,"GBP":0.87,"CHF":0.93,"KRW":1700.0,"HKD":9.1,"TWD":36.5,"THB":37.5,"INR":105.0,"MXN":21.0,"CAD":1.6,"AUD":1.75,"SGD":1.5,"TRY":50.0,"BRL":6.3}}"""
-        val live = runCatching {
-            val c = URL("https://api.frankfurter.dev/v1/latest?base=EUR").openConnection()
-            c.connectTimeout = 10_000
-            c.readTimeout = 10_000
-            val text = c.getInputStream().bufferedReader().use { it.readText() }
+        fun read(url: String) = URL(url).openConnection().run { connectTimeout = 10_000; readTimeout = 10_000; getInputStream().bufferedReader().use { it.readText() } }
+        fun rates(text: String) = Regex(""""rates"\s*:\s*\{([^}]*)\}""").find(text)!!.groupValues[1].trim()
+        // open.er-api first (about 160 currencies), Frankfurter (ECB, about 30) as the fallback. Same order as the app (FX-FAILURES 25).
+        val erApi = runCatching {
+            val text = read("https://open.er-api.com/v6/latest/EUR")
+            val unix = Regex(""""time_last_update_unix"\s*:\s*(\d+)""").find(text)!!.groupValues[1].toLong()
+            val date = Instant.ofEpochSecond(unix).atZone(ZoneOffset.UTC).toLocalDate()
+            """{"base":"EUR","date":"$date","fetchedAtMillis":$now,"rates":{${rates(text)}}}"""
+        }.getOrNull()
+        val live = erApi ?: runCatching {
+            val text = read("https://api.frankfurter.dev/v1/latest?base=EUR")
             val date = Regex(""""date"\s*:\s*"([^"]+)"""").find(text)!!.groupValues[1]
-            val rates = Regex(""""rates"\s*:\s*\{([^}]*)\}""").find(text)!!.groupValues[1].trim()
-            """{"base":"EUR","date":"$date","fetchedAtMillis":$now,"rates":{"EUR":1.0,${rates}}}"""
+            """{"base":"EUR","date":"$date","fetchedAtMillis":$now,"rates":{"EUR":1.0,${rates(text)}}}"""
         }.getOrNull()
         out.parentFile.mkdirs()
         out.writeText(live ?: fallback)

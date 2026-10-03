@@ -62,6 +62,7 @@ import dev.lalogo.lensfx.data.ThemeMode
 import dev.lalogo.lensfx.fx.Rates
 import dev.lalogo.lensfx.fx.RatesSource
 import dev.lalogo.lensfx.fx.ageMillis
+import dev.lalogo.lensfx.parse.currencyOfCountry
 import kotlinx.coroutines.launch
 
 private const val HOME = "home"
@@ -104,6 +105,15 @@ private fun ratesStatus(rates: Rates?, forceOffline: Boolean): String {
     return note?.let { "$age · ${stringResource(it)}" } ?: age
 }
 
+/** The source in use, and why when the user did not choose it: the location, or nothing known yet (PICKER-FAILURES A1, A2). */
+@Composable
+private fun sourceText(settings: Settings, source: String, country: String?): String {
+    val label = currencyLabel(source)
+    if (settings.sourceCurrency != null) return label
+    val place = country?.let { runCatching { java.util.Locale.Builder().setRegion(it).build().displayCountry }.getOrNull() }
+    return place?.let { "$label · ${stringResource(R.string.source_from_location, it)}" } ?: "$label · ${stringResource(R.string.source_not_set)}"
+}
+
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
@@ -131,7 +141,7 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
                         ListItem(
                             { Text(stringResource(R.string.settings_source)) },
                             Modifier.clickable(role = Role.Button) { picking = SOURCE }.testTag("setting_source"),
-                            supportingContent = { Text(settings.sourceCurrency?.let(::currencyLabel) ?: stringResource(R.string.settings_source_auto)) },
+                            supportingContent = { Text(sourceText(settings, container.sourceOf(settings), container.country)) },
                             colors = rowColors,
                         )
                         ListItem(
@@ -162,14 +172,15 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
     }
     if (showPrivacy) PrivacyDialog { showPrivacy = false }
     picking?.let { which ->
-        val current = if (which == HOME) settings.homeCurrency else settings.sourceCurrency
+        val source = container.sourceOf(settings)
+        val current = if (which == HOME) settings.homeCurrency else source
         CurrencyPicker(
             selected = current,
-            options = ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted(),
-            allowAuto = which == SOURCE,
+            options = ((rates?.rates?.keys ?: emptySet()) + current).sorted(),
+            suggested = listOfNotNull(currencyOfCountry(container.country), settings.homeCurrency, source),
             onSelect = { code ->
                 picking = null
-                scope.launch { if (which == SOURCE) repo.setSource(code) else code?.let { repo.setHome(it) } }
+                scope.launch { if (which == SOURCE) repo.setSource(code) else repo.setHome(code) }
             },
             onDismiss = { picking = null },
         )

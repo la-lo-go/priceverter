@@ -48,12 +48,11 @@ private fun IconTarget(icon: Int, description: String, tag: String, onClick: () 
     contentAlignment = Alignment.Center,
 ) { Icon(painterResource(icon), null, Modifier.clearAndSetSemantics {}, tint = Color.White) }
 
-/** `source ▾ ⇄ home ▾` and the gear. [source] is the chosen or detected code (null: `Auto`). [auto] is true when the setting is Auto (docs/SCAN-FAILURES.md T1 to T12). */
+/** `source ▾ ⇄ home ▾` and the gear. [source] is always a real code: the one the app uses (docs/SCAN-FAILURES.md T1 to T12, PICKER-FAILURES A1). */
 @Composable
-fun TopBar(source: String?, auto: Boolean, home: String, onSource: () -> Unit, onSwap: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, mode: DisplayMode, onMode: () -> Unit, modifier: Modifier) {
-    val autoWord = stringResource(R.string.settings_source_auto)
-    val sourceText = source ?: autoWord
-    val sourceLabel = stringResource(if (auto && source != null) R.string.bar_source_detected else R.string.bar_source, sourceText)
+fun TopBar(source: String, home: String, onSource: () -> Unit, onSwap: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, mode: DisplayMode, onMode: () -> Unit, modifier: Modifier) {
+    val sourceText = source
+    val sourceLabel = stringResource(R.string.bar_source, sourceText)
     val settingsLabel = stringResource(R.string.settings_title)
     val dots = mode == DisplayMode.DOTS
     val modeLabel = stringResource(if (dots) R.string.mode_to_numbers else R.string.mode_to_dots)

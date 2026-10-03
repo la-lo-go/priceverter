@@ -11,7 +11,11 @@
     <string name="settings_back">Back</string>
     <string name="settings_home">Home currency</string>
     <string name="settings_source">Source currency</string>
-    <string name="settings_source_auto">Auto</string>
+    <string name="source_from_location">from your location (%1$s)</string>
+    <string name="source_not_set">choose the currency of the prices</string>
+    <string name="notice_country">Prices in %1$s (%2$s)</string>
+    <string name="picker_suggested">Suggested</string>
+    <string name="picker_all">All currencies</string>
     <string name="settings_offline">Force offline</string>
     <string name="settings_offline_hint">Use saved rates. Do not use the network.</string>
     <string name="group_currency">Currency</string>
@@ -71,7 +75,6 @@
     <string name="action_torch_off">Turn off the light</string>
     <string name="hint_point">Point at a price tag</string>
     <string name="bar_source">Source currency: %1$s</string>
-    <string name="bar_source_detected">Source currency: %1$s, detected automatically</string>
     <string name="bar_home">Home currency: %1$s</string>
     <string name="bar_swap">Swap source and home currency</string>
 </resources>

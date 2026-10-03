@@ -50,3 +50,11 @@ The repository does not use the network when the cache is less than 12 hours old
 | 22 | The device clock goes back, so the cache looks new for a long time. | `ageMillis` never returns a negative value, so the cache counts as fresh. The user can still see the age in Settings. Accepted risk. |
 | 23 | The cache is fresh but the user changes the home currency. | Rates do not depend on the home currency, so no new call is needed. |
 | 24 | The cache is fresh and the network is down. | No call is made. The cache is used. |
+
+## General review (Opus review 4)
+
+| # | Failure | Rule |
+|---|---|---|
+| 25 | Frankfurter has about 30 currencies (ECB list). TWD, VND, ARS and others had no rate, so no conversion. | Ask open.er-api first (about 160 currencies). Frankfurter is the fallback. The build seed uses the same order. |
+| 26 | The rates load only when the process starts. An app left open for days never refreshes. | Load again each time the app comes to the front. The 12-hour rule stops extra network calls. |
+| 27 | `convert` with the same currency failed when that currency had no rate. | The same currency returns the amount first. |

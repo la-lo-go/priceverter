@@ -6,7 +6,9 @@ import android.telephony.TelephonyManager
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
+import dev.lalogo.lensfx.data.Settings
 import dev.lalogo.lensfx.data.SettingsRepository
+import dev.lalogo.lensfx.parse.currencyOfCountry
 import dev.lalogo.lensfx.fx.Rates
 import dev.lalogo.lensfx.fx.RatesRepository
 import dev.lalogo.lensfx.fx.fetchRatesJson
@@ -40,8 +42,26 @@ class AppContainer(context: Context) {
     val rates: StateFlow<Rates?> = _rates
     val recognizer by lazy { TextRecognizer() }
 
-    /** SIM country, upper case, or null. Needs no permission. */
-    val country: String? = app.getSystemService(TelephonyManager::class.java)?.simCountryIso?.takeIf { it.isNotBlank() }?.uppercase()
+    private val telephony = app.getSystemService(TelephonyManager::class.java)
+
+    /** Country of the mobile network (where the user is, also in roaming), else the SIM country, upper case, or null. Needs no permission. Read each time (G-R5). */
+    val country: String? get() = telephony?.let { t -> listOf(t.networkCountryIso, t.simCountryIso) }?.firstOrNull { !it.isNullOrBlank() }?.uppercase()
+
+    private val _notice = MutableStateFlow<String?>(null)
+
+    /** Country code after a country change (PICKER-FAILURES A3). The scan screen shows it for a short time, then calls [clearNotice]. */
+    val notice: StateFlow<String?> = _notice
+
+    fun clearNotice() { _notice.value = null }
+
+    /** The source currency the app uses: the chosen one, else the location currency, else the home currency (PICKER-FAILURES A1, A2). Never "Auto". */
+    fun sourceOf(s: Settings): String = s.sourceCurrency ?: currencyOfCountry(country) ?: s.homeCurrency
+
+    /** App comes to the front: load the rates again (the 12-hour rule stops extra calls, FX-FAILURES 26) and follow the network country (A3). */
+    fun onAppStart() {
+        scope.launch { ratesRepository.load().onSuccess { _rates.value = it } }
+        country?.let { c -> scope.launch { if (settingsRepository.followCountry(c)) _notice.value = c } }
+    }
 
     init {
         // Load the three OCR models off the main thread, before the first frame.
