@@ -1,0 +1,50 @@
+package dev.lalogo.lensfx.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.util.Currency
+import java.util.Locale
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** [sourceCurrency] null means Auto. */
+data class Settings(val homeCurrency: String, val sourceCurrency: String?, val forceOffline: Boolean, val theme: ThemeMode)
+
+/** Currency of the device locale, or EUR when the locale has none. */
+fun localeCurrency(locale: Locale = Locale.getDefault()): String = runCatching { Currency.getInstance(locale).currencyCode }.getOrDefault("EUR")
+
+/** Settings in a DataStore. See docs/SETTINGS-FAILURES.md. */
+class SettingsRepository(private val store: DataStore<Preferences>, private val defaultHome: String = localeCurrency()) {
+    private val home = stringPreferencesKey("home")
+    private val source = stringPreferencesKey("source")
+    private val offline = booleanPreferencesKey("force_offline")
+    private val theme = stringPreferencesKey("theme")
+
+    val defaults = Settings(defaultHome, null, false, ThemeMode.SYSTEM)
+
+    val settings: Flow<Settings> = store.data.catch { emit(emptyPreferences()) }.map { p ->
+        Settings(
+            p[home] ?: defaultHome,
+            p[source],
+            p[offline] ?: false,
+            p[theme]?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.SYSTEM,
+        )
+    }
+
+    private suspend fun write(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) { runCatching { store.edit(block) } }
+
+    suspend fun setHome(code: String) = write { it[home] = code }
+
+    suspend fun setSource(code: String?) = write { p -> code?.let { p[source] = it } ?: p.remove(source) }
+
+    suspend fun setForceOffline(on: Boolean) = write { it[offline] = on }
+
+    suspend fun setTheme(mode: ThemeMode) = write { it[theme] = mode.name }
+}

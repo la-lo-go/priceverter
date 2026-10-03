@@ -6,4 +6,17 @@
     <string name="permission_grant">Allow camera</string>
     <string name="permission_settings">Open settings</string>
     <string name="scan_placeholder">Camera ready</string>
+    <string name="offline_label">Offline, rates %1$s old</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_home">Home currency</string>
+    <string name="settings_source">Source currency</string>
+    <string name="settings_source_auto">Auto</string>
+    <string name="settings_offline">Force offline</string>
+    <string name="settings_offline_hint">Use saved rates. Do not use the network.</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_rates_note">These are reference rates, not bank rates.</string>
 </resources>
