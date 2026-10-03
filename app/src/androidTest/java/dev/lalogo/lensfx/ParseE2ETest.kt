@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.math.BigDecimal
@@ -58,8 +59,11 @@ class ParseE2ETest {
         MlKitContext.initializeIfNeeded(instr.targetContext)
         val manifest = JSONArray(instr.context.assets.open("testimages/manifest.json").bufferedReader().use { it.readText() })
         val results = TextRecognizer().use { rec -> (0 until manifest.length()).map { run(rec, manifest.getJSONObject(it)) } }
+        // Noise lines (docs/PARSE-FAILURES.md rules 28 to 31) with a source currency set: no candidate allowed. Last line has a mark and must stay.
+        val noise = listOf("Save 50% off", "3.5 mm", "Qty 12 pcs 2x", "Model No. 12 ZX-500").associateWith { parsePrices(listOf(it), ParseContext(sourceCurrency = "CNY")).size }
+        val noiseOk = noise.values.all { it == 0 } && parsePrices(listOf("¥128 No. 12"), ParseContext(sourceCurrency = "CNY")).size == 1
         val passed = results.count { it.getBoolean("pass") }
-        val report = JSONObject().put("summary", "$passed/${results.size} passed").put("passed", passed).put("total", results.size).put("results", JSONArray(results))
+        val report = JSONObject().put("summary", "$passed/${results.size} passed, noise ${if (noiseOk) "ok" else "FAIL"}").put("passed", passed).put("total", results.size).put("noise", JSONObject(noise)).put("noiseOk", noiseOk).put("results", JSONArray(results))
         val dir = File(instr.context.getExternalFilesDir("e2e-parse"), "").apply { mkdirs() }
         File(dir, "report-parse.json").writeText(report.toString(2))
         val device = UiDevice.getInstance(instr)
@@ -67,5 +71,6 @@ class ParseE2ETest {
         device.executeShellCommand("cp ${dir.absolutePath}/report-parse.json $PARSE_ARTIFACT_DIR/report-parse.json")
         device.executeShellCommand("chmod -R a+rX $PARSE_ARTIFACT_DIR")
         assertEquals(manifest.length(), results.size)
+        assertTrue("noise lines gave candidates: $noise", noiseOk)
     }
 }

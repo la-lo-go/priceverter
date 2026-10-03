@@ -31,13 +31,20 @@ Certainty values: explicit symbol, word or code = 1.0. Currency from context = 0
 | 18 | Date | `2026-10-03`, `03.10.2026` | No candidate (no mark, bad groups). |
 | 19 | Barcode | `5901234123457` | No candidate. Integer part is limited to 9 digits. |
 | 20 | Weight or volume | `500g`, `1.5 kg`, `250 ml` | No candidate. A unit after the number rejects it. |
-| 21 | Bare number with no currency mark | `12.50` | A candidate only if it has a decimal part. Currency is `sourceCurrency` or null. `ambiguous` is true. Certainty 0.3. A bare integer is never a price. |
+| 21 | Bare number with no currency mark | `12.50`, `1,299` | A candidate only if `sourceCurrency` is set AND the number has a decimal part or a thousands mark. Currency is `sourceCurrency`. `ambiguous` is true. Certainty 0.3. With `sourceCurrency` null, a bare number is never a candidate. A bare integer with no mark is never a price. |
 | 22 | Empty list, empty line or blank line | `""` | Empty result. No exception. |
 | 23 | Huge number | `¥99999999999999` | No candidate (more than 9 integer digits). |
 | 24 | Many prices in one line | `¥500 ¥600` | One candidate for each number. |
 | 25 | Trailing punctuation | `¥500.` | The final dot is not part of the number. |
 | 26 | Country code in lower case or unknown | `cn`, `XX` | Case is ignored. An unknown country gives no currency. |
 | 27 | Currency mark far from the number | `Total: € ... 5` | The mark must touch the number (only spaces between). Otherwise no mark. |
+| 28 | Percent | `50%`, `Save 50% off` | No candidate. A `%` after the number rejects it. |
+| 29 | Multiplier or quantity | `2x`, `x2`, `3 ×`, `12 pcs` | No candidate. A suffix `x`, `×`, `pc` or `pcs`, or a prefix `x` or `×`, rejects the number. |
+| 30 | Size | `10 cm`, `3.5 mm`, `2 m`, `5 in` | No candidate. A length unit after the number rejects it (in addition to rule 20). |
+| 31 | Model or item number | `No. 12`, `#12`, `Nr 7`, `ZX-500` | No candidate. A prefix `No.`, `Nr` or `#` rejects the number. A bare integer such as `500` has no mark, so it is also rejected by rule 21. |
+| 32 | Many numbers on a shelf | 30 tags in one frame | The parser keeps all marked prices. The display filter (`tracking/Display.kt`) shows 3 at most. See `TRACKING-FAILURES.md`. |
+| 33 | Real price smaller than a decoy number | `¥128` small, `1,299` large with no mark | Only the number with a mark is sure. The decoy has no mark, so it is not a candidate unless `sourceCurrency` is set. Then the decoy has certainty 0.3 and ranks lower. |
+| 34 | Tie between two candidates | `¥500` and `¥500` | The parser keeps both. The display filter breaks the tie with the stable order of the input. |
 
 ## Test image expectations
 | File | Line | Result |
@@ -56,6 +63,6 @@ Certainty values: explicit symbol, word or code = 1.0. Currency from context = 0
 
 ## Known limits
 - `$` always gives USD. The parser does not tell USD from other dollar currencies.
-- A bare decimal number may be a non-price (example: a version number). Certainty 0.3 lets the UI dim it.
+- A bare decimal number may be a non-price (example: a version number), even with `sourceCurrency` set. Certainty 0.3 lets the UI dim it.
 - Thousands rule: `1.299` is always 1299, never 1.299.
 - A symbol between two numbers in `128 ¥200` is taken by the first number as a suffix only if the second number has no own symbol before it. The second number wins when it has a symbol.

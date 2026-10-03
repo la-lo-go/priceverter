@@ -5,7 +5,8 @@
     <string name="permission_denied_body">Camera access is off. Open the app settings and turn on the camera permission.</string>
     <string name="permission_grant">Allow camera</string>
     <string name="permission_settings">Open settings</string>
-    <string name="scan_placeholder">Camera ready</string>
+    <string name="scan_reading">Reading price…</string>
+    <string name="scan_no_price">No price found</string>
     <string name="settings_title">Settings</string>
     <string name="settings_back">Back</string>
     <string name="settings_home">Home currency</string>
@@ -42,17 +43,16 @@
     <string name="level_low">low</string>
     <string name="speech_converted">%1$s %2$s, about %3$s %4$s, %5$s confidence</string>
     <string name="speech_unconverted">%1$s %2$s, no conversion, %3$s confidence</string>
-    <string name="state_locked">Locked</string>
-    <string name="state_unlocked">Not locked</string>
-    <string name="state_frozen">Frozen</string>
-    <string name="action_resume">Resume</string>
+    <string name="state_selected">Selected</string>
+    <string name="state_unselected">Not selected</string>
+    <string name="action_retake">Retake</string>
+    <string name="action_take_photo">Take photo</string>
     <string name="panel_error">Error: %1$s</string>
     <string name="currency_unclear">unclear</string>
     <string name="picker_search">Search currency</string>
     <string name="picker_none">No currency found</string>
     <string name="panel_read">%1$s · %2$s</string>
-    <string name="chip_lock">Lock and freeze price</string>
-    <string name="chip_unlock">Resume live</string>
+    <string name="chip_select">Select price</string>
     <string name="chip_choose">Choose currency</string>
     <string name="choose_currency">Which currency is this?</string>
 </resources>

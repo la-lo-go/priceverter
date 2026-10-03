@@ -17,7 +17,8 @@ private const val MARK = "¥|€|\\$|£|₩|฿|₹|元|块|円|원|CNY|RMB|EUR|
 private val NUM = Regex("(?<![A-Za-z0-9.,])[\\dOolIS][\\dOolIS.,]*+(?![A-Za-z])")
 private val PRE = Regex("(?<![A-Za-z])($MARK)(?![A-Za-z])\\s*$", RegexOption.IGNORE_CASE)
 private val POST = Regex("^\\s*($MARK)(?![A-Za-z])", RegexOption.IGNORE_CASE)
-private val UNIT = Regex("^\\s*(?:kg|g|mg|ml|l|cl|oz|lb)(?![A-Za-z])", RegexOption.IGNORE_CASE)
+private val UNIT = Regex("^\\s*(?:%|[x×]|kg|g|mg|ml|l|cl|oz|lb|cm|mm|m|in|pcs|pc)(?![A-Za-z])", RegexOption.IGNORE_CASE)
+private val NOISE_PRE = Regex("(?:(?<![A-Za-z])(?:no|nr)\\.?|#|(?<![A-Za-z])[x×])\\s*$", RegexOption.IGNORE_CASE)
 private val SEP = Regex("[.,]")
 private val FIX = mapOf('O' to '0', 'o' to '0', 'l' to '1', 'I' to '1', 'S' to '5')
 private val WORDS = mapOf("€" to "EUR", "$" to "USD", "£" to "GBP", "₩" to "KRW", "฿" to "THB", "₹" to "INR", "元" to "CNY", "块" to "CNY", "円" to "JPY", "원" to "KRW", "RMB" to "CNY")
@@ -37,20 +38,23 @@ private fun parseLine(line: String, ctx: ParseContext): List<PriceCandidate> {
 }
 
 private fun candidate(line: String, tok: String, before: String, after: String, ctx: ParseContext): PriceCandidate? {
-    val amount = amountOf(tok, after) ?: return null
+    val amount = amountOf(tok, before, after) ?: return null
     val pre = PRE.find(before)
     val post = POST.find(after)
     val raw = pre?.let { before.substring(it.range.first) + tok } ?: post?.let { tok + after.substring(0, it.range.last + 1) } ?: tok
     val mark = (pre ?: post)?.groupValues?.get(1)?.uppercase()
     return when {
-        mark == null -> amount.takeIf { it.scale() > 0 }?.let { PriceCandidate(it, ctx.sourceCurrency, true, raw, 0.3f) }
+        mark == null -> bare(amount, tok, raw, ctx)
         mark == "¥" -> yen(line, ctx).let { (cur, amb, cert) -> PriceCandidate(amount, cur, amb, raw, cert) }
         else -> PriceCandidate(amount, WORDS[mark] ?: mark, false, raw, 1f)
     }
 }
 
-private fun amountOf(tok: String, after: String) =
-    tok.takeIf { t -> t.any { it.isDigit() } && !UNIT.containsMatchIn(after) }?.let { parseAmount(it.map { c -> FIX[c] ?: c }.joinToString("")) }
+private fun bare(amount: BigDecimal, tok: String, raw: String, ctx: ParseContext) =
+    amount.takeIf { ctx.sourceCurrency != null && (it.scale() > 0 || SEP.containsMatchIn(tok)) }?.let { PriceCandidate(it, ctx.sourceCurrency, true, raw, 0.3f) }
+
+private fun amountOf(tok: String, before: String, after: String) =
+    tok.takeIf { t -> t.any { it.isDigit() } && !UNIT.containsMatchIn(after) && !NOISE_PRE.containsMatchIn(before) }?.let { parseAmount(it.map { c -> FIX[c] ?: c }.joinToString("")) }
 
 private fun yen(line: String, ctx: ParseContext): Triple<String?, Boolean, Float> {
     val inferred = ctx.country?.let { COUNTRY_YEN[it.uppercase()] } ?: ctx.sourceCurrency?.uppercase()?.takeIf { it in COUNTRY_YEN.values }
