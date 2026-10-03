@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItem
@@ -33,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lalogo.lensfx.LensFxApp
 import dev.lalogo.lensfx.R
+import dev.lalogo.lensfx.data.Settings
 import dev.lalogo.lensfx.data.ThemeMode
 import kotlinx.coroutines.launch
 
@@ -50,10 +55,10 @@ private val THEME_LABELS = mapOf(ThemeMode.SYSTEM to R.string.theme_system, Them
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
     val container = (LocalContext.current.applicationContext as LensFxApp).container
     val repo = container.settingsRepository
-    val settings by repo.settings.collectAsStateWithLifecycle(repo.defaults)
+    val settings by repo.settings.collectAsStateWithLifecycle(initial)
     val rates by container.rates.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,7 +66,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onBack, Modifier.testTag("settings_back").semantics { contentDescription = "Back" }) { Text("←", style = MaterialTheme.typography.headlineMedium) }
+                val backLabel = stringResource(R.string.settings_back)
+                TextButton(onBack, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("settings_back").semantics { contentDescription = backLabel }) { Text("←", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineMedium) }
                 Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
             }
             ListItem({ Text(stringResource(R.string.settings_home)) }, Modifier.clickable { picking = HOME }.testTag("setting_home"), supportingContent = { Text(currencyLabel(settings.homeCurrency)) })
@@ -72,8 +78,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
             ListItem(
                 { Text(stringResource(R.string.settings_offline)) },
+                Modifier.toggleable(settings.forceOffline, role = Role.Switch) { on -> scope.launch { repo.setForceOffline(on) } }.testTag("switch_offline"),
                 supportingContent = { Text(stringResource(R.string.settings_offline_hint)) },
-                trailingContent = { Switch(settings.forceOffline, { on -> scope.launch { repo.setForceOffline(on) } }, Modifier.testTag("switch_offline")) },
+                trailingContent = { Switch(settings.forceOffline, null) },
             )
             Text(stringResource(R.string.settings_theme), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

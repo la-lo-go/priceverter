@@ -20,9 +20,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import dev.lalogo.lensfx.R
 import java.text.Normalizer
 import java.util.Currency
 
@@ -61,13 +62,13 @@ fun CurrencyPicker(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            label = { Text("Search currency") },
+            label = { Text(stringResource(R.string.picker_search)) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("currency_search"),
         )
         LazyColumn(state = listState, modifier = Modifier.testTag("currency_picker")) {
-            if (showAuto) item(key = AUTO_TAG) { PickerRow("Auto", selected == null, AUTO_TAG) { onSelect(null) } }
+            if (showAuto) item(key = AUTO_TAG) { PickerRow(stringResource(R.string.settings_source_auto), selected == null, AUTO_TAG) { onSelect(null) } }
             items(shown, key = { it }) { code -> PickerRow(currencyLabel(code), code == selected, "currency_$code") { onSelect(code) } }
-            if (shown.isEmpty() && !showAuto) item { Text("No currency found", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
+            if (shown.isEmpty() && !showAuto) item { Text(stringResource(R.string.picker_none), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
         }
     }
 }
@@ -75,6 +76,6 @@ fun CurrencyPicker(
 @Composable
 private fun PickerRow(label: String, isSelected: Boolean, tag: String, onClick: () -> Unit) = ListItem(
     headlineContent = { Text(label) },
-    trailingContent = { if (isSelected) Text("✓", modifier = Modifier.semantics { contentDescription = "" }) },
+    trailingContent = { if (isSelected) Text("✓", modifier = Modifier.clearAndSetSemantics {}) },
     modifier = Modifier.selectable(isSelected, onClick = onClick).testTag(tag),
 )

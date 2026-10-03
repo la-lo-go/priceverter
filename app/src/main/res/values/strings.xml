@@ -19,4 +19,35 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_rates_note">These are reference rates, not bank rates.</string>
+    <string name="unknown_currency">unknown currency</string>
+    <string name="level_high">high</string>
+    <string name="level_medium">medium</string>
+    <string name="level_low">low</string>
+    <string name="speech_converted">%1$s %2$s, about %3$s %4$s, %5$s confidence</string>
+    <string name="speech_unconverted">%1$s %2$s, no conversion, %3$s confidence</string>
+    <string name="age_min">%1$d min</string>
+    <string name="age_hour">%1$d h</string>
+    <string name="age_day">%1$d d</string>
+    <string name="source_network">Live rates, %1$s (online)</string>
+    <string name="source_cache">Saved rates, %1$s (offline)</string>
+    <string name="source_seed">Built-in rates, %1$s (offline)</string>
+    <string name="state_locked">Locked</string>
+    <string name="state_unlocked">Not locked</string>
+    <string name="state_frozen">Frozen</string>
+    <string name="state_live">Live</string>
+    <string name="chip_lock">Lock price</string>
+    <string name="chip_unlock">Unlock price</string>
+    <string name="action_freeze">Freeze</string>
+    <string name="action_resume">Resume</string>
+    <string name="panel_read">Read: %1$s</string>
+    <string name="panel_error">Error: %1$s</string>
+    <string name="panel_loading_rates">Loading rates</string>
+    <string name="panel_currency">Currency: %1$s</string>
+    <string name="currency_unclear">unclear</string>
+    <string name="panel_confidence">Confidence: %1$d%% (%2$s)</string>
+    <string name="panel_rate">Rate: 1 %1$s = %2$s %3$s</string>
+    <string name="panel_rate_none">Rate: none</string>
+    <string name="panel_age">Rate age: %1$s</string>
+    <string name="picker_search">Search currency</string>
+    <string name="picker_none">No currency found</string>
 </resources>
