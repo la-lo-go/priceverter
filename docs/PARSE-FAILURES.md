@@ -31,7 +31,7 @@ Certainty values: explicit symbol, word or code = 1.0. Currency from context = 0
 | 18 | Date | `2026-10-03`, `03.10.2026` | No candidate (no mark, bad groups). |
 | 19 | Barcode | `5901234123457` | No candidate. Integer part is limited to 9 digits. |
 | 20 | Weight or volume | `500g`, `1.5 kg`, `250 ml` | No candidate. A unit after the number rejects it. |
-| 21 | Bare number with no currency mark | `12.50`, `1,299` | A candidate only if `sourceCurrency` is set AND the number has a decimal part or a thousands mark. Currency is `sourceCurrency`. `ambiguous` is true. Certainty 0.3. With `sourceCurrency` null, a bare number is never a candidate. A bare integer with no mark is never a price. |
+| 21 | Bare number with no currency mark | `12.50`, `1,299` | See the section Looser filters and dots mode (rule 35). Currency is `sourceCurrency`, or null. `ambiguous` is true. Certainty 0.3. |
 | 22 | Empty list, empty line or blank line | `""` | Empty result. No exception. |
 | 23 | Huge number | `¥99999999999999` | No candidate (more than 9 integer digits). |
 | 24 | Many prices in one line | `¥500 ¥600` | One candidate for each number. |
@@ -41,9 +41,9 @@ Certainty values: explicit symbol, word or code = 1.0. Currency from context = 0
 | 28 | Percent | `50%`, `Save 50% off` | No candidate. A `%` after the number rejects it. |
 | 29 | Multiplier or quantity | `2x`, `x2`, `3 ×`, `12 pcs` | No candidate. A suffix `x`, `×`, `pc` or `pcs`, or a prefix `x` or `×`, rejects the number. |
 | 30 | Size | `10 cm`, `3.5 mm`, `2 m`, `5 in` | No candidate. A length unit after the number rejects it (in addition to rule 20). |
-| 31 | Model or item number | `No. 12`, `#12`, `Nr 7`, `ZX-500` | No candidate. A prefix `No.`, `Nr` or `#` rejects the number. A bare integer such as `500` has no mark, so it is also rejected by rule 21. |
+| 31 | Model or item number | `No. 12`, `#12`, `Nr 7`, `ZX-500` | No candidate. A prefix `No.`, `Nr` or `#` rejects the number. A bare integer such as `500` among other tokens has no mark, so rule 21 rejects it. |
 | 32 | Many numbers on a shelf | 30 tags in one frame | The parser keeps all marked prices. The display filter (`tracking/Display.kt`) shows 3 at most. See `TRACKING-FAILURES.md`. |
-| 33 | Real price smaller than a decoy number | `¥128` small, `1,299` large with no mark | Only the number with a mark is sure. The decoy has no mark, so it is not a candidate unless `sourceCurrency` is set. Then the decoy has certainty 0.3 and ranks lower. |
+| 33 | Real price smaller than a decoy number | `¥128` small, `1,299` large with no mark | Only the number with a mark is sure. The decoy has no mark, so it has certainty 0.3 and ranks lower. |
 | 34 | Tie between two candidates | `¥500` and `¥500` | The parser keeps both. The display filter breaks the tie with the stable order of the input. |
 
 ## Test image expectations
@@ -66,3 +66,15 @@ Certainty values: explicit symbol, word or code = 1.0. Currency from context = 0
 - A bare decimal number may be a non-price (example: a version number), even with `sourceCurrency` set. Certainty 0.3 lets the UI dim it.
 - Thousands rule: `1.299` is always 1299, never 1.299.
 - A symbol between two numbers in `128 ¥200` is taken by the first number as a suffix only if the second number has no own symbol before it. The second number wins when it has a symbol.
+
+## Looser filters and dots mode
+Rule 21 is now looser. A bare number with no currency mark is a candidate when one of these is true: it has a decimal part of 1 or 2 digits, it has a thousands mark, or it is the only token of its OCR line and has 1 to 6 digits. The currency is `sourceCurrency`. If `sourceCurrency` is null, the currency is null, `ambiguous` is true and the certainty is 0.3. The rules 17 to 20, 23, 28 to 31 stay valid.
+
+| # | Failure | Example | Required result |
+|---|---|---|---|
+| 35 | Bare number with unknown currency. | `12.50`, `1,299`, a lone `88`, `4.99`, `sourceCurrency` null | Candidate. Currency null. `ambiguous` true. Certainty 0.3. The screen shows `raw ?`. A tap opens the currency picker. |
+| 36 | Lone integer that is not a price. | `Aisle 7` (two tokens), `2026` alone | `Aisle 7` gives no candidate (two tokens in the line). A lone `2026` is a candidate with certainty 0.3. The rank puts it low. The user can ignore it. |
+| 37 | Lone integer with more than 6 digits. | `1234567`, `5901234123457` | No candidate (more than 6 digits for a lone integer, more than 9 for any number). |
+| 38 | Lone integer with a unit, percent, multiplier or prefix. | `88%`, `88 g`, `No. 88`, `x88` | No candidate. The noise rules run first. |
+| 39 | Bare number inside a phone number or date. | `+86 138 0013 8000`, `03.10.2026` | No candidate. Bad groups or many tokens in the line. |
+| 40 | Lone integer with a leading zero. | `007` | Candidate 7. The user can ignore it (certainty 0.3). |

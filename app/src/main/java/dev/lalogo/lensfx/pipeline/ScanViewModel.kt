@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.lalogo.lensfx.AppContainer
 import dev.lalogo.lensfx.camera.FrameSource
+import dev.lalogo.lensfx.data.DisplayMode
 import dev.lalogo.lensfx.data.Settings
 import dev.lalogo.lensfx.fx.Rates
 import dev.lalogo.lensfx.fx.convert
@@ -15,6 +16,7 @@ import dev.lalogo.lensfx.tracking.Detection
 import dev.lalogo.lensfx.tracking.LockState
 import dev.lalogo.lensfx.tracking.PriceTracker
 import dev.lalogo.lensfx.tracking.TrackedPrice
+import dev.lalogo.lensfx.tracking.dedupeOverlapping
 import dev.lalogo.lensfx.tracking.displayable
 import dev.lalogo.lensfx.ocr.OcrLine
 import kotlinx.coroutines.withTimeout
@@ -32,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val STATIC_FRAME_DELAY_MS = 140L
 private const val CAPTURE_TIMEOUT_MS = 10_000L
 private const val STILL_STABLE = 5
+private const val STILL_MAX = 20
 
 /** A tracked price and its value in the home currency (null when the rate or the currency is missing). */
 data class ScanItem(val price: TrackedPrice, val converted: Double?)
@@ -100,6 +103,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     private fun detections(lines: List<OcrLine>): List<Detection> {
         val ctx = ParseContext(country = container.country, sourceCurrency = settings.value.sourceCurrency)
         return lines.flatMap { l -> parsePrices(listOf(l.text), ctx).map { Detection(it, l.box, l.confidence) } }
+            .dedupeOverlapping()
     }
 
     private suspend fun process(frame: Bitmap) {
@@ -116,7 +120,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** One result becomes tracked prices (stable count set as satisfied), then the same display filter as live. */
-    private fun stillItems(): List<ScanItem> = PriceTracker().run { detections(stillLines).let { d -> repeat(STILL_STABLE - 1) { update(d) }; update(d) } }.displayable().map { ScanItem(it, convert(it)) }
+    private fun stillItems(): List<ScanItem> = PriceTracker().run { detections(stillLines).let { d -> repeat(STILL_STABLE - 1) { update(d) }; update(d) } }.displayable(max = STILL_MAX).map { ScanItem(it, convert(it)) }
 
     private fun ScanState.withItems(list: List<ScanItem>) = copy(items = list, selectedId = selectedId.takeIf { id -> list.any { it.price.id == id } } ?: list.firstOrNull()?.price?.id)
 
@@ -168,6 +172,13 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Tap on a live chip: start the verified lock, or unlock when it is verifying, locked or unsure (L1, L4). */
     fun toggleLock(id: Int) = if (_state.value.items.firstOrNull { it.price.id == id }?.price?.lockState.let { it == null || it == LockState.NONE }) tracker.lock(id) else tracker.unlock()
+
+    /** Tap on a live dot: select it and start the verified lock (the lock call ignores the id that is already held). */
+    fun pick(id: Int) { select(id); tracker.lock(id) }
+
+    fun unlock() = tracker.unlock()
+
+    fun setMode(mode: DisplayMode) { viewModelScope.launch { container.settingsRepository.setDisplayMode(mode) } }
 
     /** Source currency from the scan screen: the unclear choice (QA-04) and the top bar. Null is Auto. */
     fun setSource(code: String?) { viewModelScope.launch { container.settingsRepository.setSource(code) } }

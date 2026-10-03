@@ -48,6 +48,18 @@ private fun Box.valid() = listOf(left, top, right, bottom).none { it.isNaN() } &
 
 private fun Box.area() = (right - left) * (bottom - top)
 
+/** Several OCR models can read the same text with different values. Keep one detection for each place: the one with a currency, then the most certain, then the best OCR confidence. */
+fun List<Detection>.dedupeOverlapping(): List<Detection> =
+    sortedWith(compareByDescending<Detection> { it.candidate.currency != null }.thenByDescending { it.candidate.certainty }.thenByDescending { it.ocrConfidence ?: 0f })
+        .fold(emptyList()) { kept, d -> if (kept.any { overlaps(it.box, d.box) }) kept else kept + d }
+
+private fun overlaps(a: Box, b: Box): Boolean {
+    if (!a.valid() || !b.valid()) return false
+    val w = minOf(a.right, b.right) - maxOf(a.left, b.left)
+    val h = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+    return w > 0 && h > 0 && w * h / minOf(a.area(), b.area()) > 0.6f
+}
+
 private fun iou(a: Box, b: Box): Float {
     val w = minOf(a.right, b.right) - maxOf(a.left, b.left)
     val h = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)

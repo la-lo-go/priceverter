@@ -54,15 +54,17 @@ class ScanE2ETest {
 
     private fun chipDesc() = chipNode()?.let { it.contentDescription ?: it.children.firstOrNull()?.contentDescription }
 
-    /** Unclear yen: tap opens the choice, CNY re-resolves the chip to a converted price. */
+    /** Unclear yen: tap opens the currency picker, CNY re-resolves the chip to a converted price. The picker is a separate window: find rows by text. */
     private fun choose(): JSONObject {
         chipNode()?.click()
-        val shown = device.wait(Until.findObject(By.res("choose_CNY")), 5_000L) != null
-        device.findObject(By.res("choose_CNY"))?.click()
+        val search = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000L)
+        search?.text = "CNY"
+        val row = device.wait(Until.findObject(By.textStartsWith("CNY")), 5_000L)
+        row?.click()
         Thread.sleep(SETTLE_MS)
         val resolved = chipDesc()?.contains("about") == true
         device.takeScreenshot(File(dir, "amb_yen_after_choice.png"))
-        return JSONObject().put("dialogShown", shown).put("resolvedAfterChoice", resolved).put("panelAfterChoice", panel("panel_raw") ?: JSONObject.NULL)
+        return JSONObject().put("dialogShown", row != null).put("resolvedAfterChoice", resolved).put("panelAfterChoice", panel("panel_raw") ?: JSONObject.NULL)
     }
 
     /** Clear price: a tap on the chip keeps it selected (the panel keeps the raw read). */
@@ -172,7 +174,7 @@ class ScanE2ETest {
         assertTrue(after.optString("chip") != before.optString("chip") && after.optString("chip").contains("about 128"))
     }
 
-    /** Live lock: tap -> Verifying -> Locked, then the shutter must be Confirmed by photo. The ambiguous yen never gets strong frames: it ends Not sure with the hint. */
+    /** Live lock: tap -> Verifying -> Locked, then the shutter must be Confirmed by photo. An unclear price opens the currency picker, so it has no lock (docs/SCAN-FAILURES.md D12). */
     @Test
     fun live_lock_and_photo_check() {
         val r = JSONObject()
@@ -191,21 +193,10 @@ class ScanE2ETest {
         Thread.sleep(500L)
         device.takeScreenshot(File(dir, "lock_photo_agrees.png"))
         r.put("sawVerifying", verifying).put("locked", locked).put("photoCheck", check ?: JSONObject.NULL)
-        launch("10_amb_yen_500.png")
-        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
-        Thread.sleep(SETTLE_MS)
-        chipNode()?.click()
-        val unsure = waitState("Not sure", 30_000L)
-        val hint = device.wait(Until.findObject(By.res("hint_unsure")), 2_000L)?.text
-        device.takeScreenshot(File(dir, "lock_unsure.png"))
-        chipNode()?.click()
-        val unlocked = device.wait(Until.gone(By.res("hint_unsure")), 5_000L)
-        r.put("unsure", unsure).put("hint", hint ?: JSONObject.NULL).put("unlockedByTap", unlocked)
         File(dir, "report-lock.json").writeText(r.toString(2))
         publish()
         assertTrue("locked", locked)
         assertEquals("Confirmed by photo", check)
-        assertTrue("unsure", unsure && hint == "Not sure: take a photo" && unlocked)
     }
 
     private fun insertImage(asset: String): android.net.Uri {
@@ -254,6 +245,34 @@ class ScanE2ETest {
             File(dir, "report-gallery.json").writeText(r.toString(2))
             publish()
         }
+    }
+
+    /** Dots mode (docs/SCAN-FAILURES.md D1 to D12): toggle, dots exist, a tap shows ONE popup with the conversion, the toggle goes back to chips. */
+    @Test
+    fun dots_mode() {
+        val r = JSONObject()
+        launch("02_cn_yuan_word.png")
+        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS)
+        val toggle = device.findObject(By.res("mode_toggle"))
+        r.put("toggleDesc", toggle?.contentDescription ?: JSONObject.NULL)
+        toggle?.click()
+        val dot = device.wait(Until.findObject(By.res("dot_0")), 10_000L)
+        Thread.sleep(SETTLE_MS)
+        device.takeScreenshot(File(dir, "dots_live.png"))
+        r.put("dotFound", dot != null).put("dotDesc", dot?.contentDescription ?: dot?.children?.firstOrNull()?.contentDescription ?: JSONObject.NULL).put("noChipsInDots", !device.hasObject(By.res(Pattern.compile("chip_[0-9]+"))))
+        dot?.click()
+        val popup = device.wait(Until.findObject(By.res("dot_popup")), 5_000L)
+        val text = popup?.let { it.text ?: it.contentDescription ?: it.children.firstOrNull()?.text }
+        Thread.sleep(500L)
+        device.takeScreenshot(File(dir, "dots_popup.png"))
+        r.put("popupFound", popup != null).put("popupText", text ?: JSONObject.NULL)
+        device.findObject(By.res("mode_toggle"))?.click()
+        val chips = device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), 10_000L) != null
+        r.put("chipsAfterToggleBack", chips)
+        File(dir, "report-dots.json").writeText(r.toString(2))
+        publish()
+        assertTrue("dots: $r", dot != null && popup != null && text.toString().contains("≈") && chips)
     }
 
     private fun publish() {

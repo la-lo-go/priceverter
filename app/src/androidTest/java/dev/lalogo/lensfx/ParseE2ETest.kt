@@ -62,8 +62,11 @@ class ParseE2ETest {
         // Noise lines (docs/PARSE-FAILURES.md rules 28 to 31) with a source currency set: no candidate allowed. Last line has a mark and must stay.
         val noise = listOf("Save 50% off", "3.5 mm", "Qty 12 pcs 2x", "Model No. 12 ZX-500").associateWith { parsePrices(listOf(it), ParseContext(sourceCurrency = "CNY")).size }
         val noiseOk = noise.values.all { it == 0 } && parsePrices(listOf("¥128 No. 12"), ParseContext(sourceCurrency = "CNY")).size == 1
+        // Bare numbers (docs/PARSE-FAILURES.md rule 35) with no source currency: one candidate each, currency null, ambiguous.
+        val bare = listOf("12.50", "1,299", "88", "4.99").associateWith { parsePrices(listOf(it), ParseContext()).let { c -> c.size == 1 && c[0].currency == null && c[0].ambiguous } }
+        val bareOk = bare.values.all { it }
         val passed = results.count { it.getBoolean("pass") }
-        val report = JSONObject().put("summary", "$passed/${results.size} passed, noise ${if (noiseOk) "ok" else "FAIL"}").put("passed", passed).put("total", results.size).put("noise", JSONObject(noise)).put("noiseOk", noiseOk).put("results", JSONArray(results))
+        val report = JSONObject().put("summary", "$passed/${results.size} passed, noise ${if (noiseOk) "ok" else "FAIL"}, bare ${if (bareOk) "ok" else "FAIL"}").put("passed", passed).put("total", results.size).put("noise", JSONObject(noise)).put("noiseOk", noiseOk).put("bare", JSONObject(bare.mapValues { it.value })).put("bareOk", bareOk).put("results", JSONArray(results))
         val dir = File(instr.context.getExternalFilesDir("e2e-parse"), "").apply { mkdirs() }
         File(dir, "report-parse.json").writeText(report.toString(2))
         val device = UiDevice.getInstance(instr)
@@ -72,5 +75,6 @@ class ParseE2ETest {
         device.executeShellCommand("chmod -R a+rX $PARSE_ARTIFACT_DIR")
         assertEquals(manifest.length(), results.size)
         assertTrue("noise lines gave candidates: $noise", noiseOk)
+        assertTrue("bare lines: $bare", bareOk)
     }
 }

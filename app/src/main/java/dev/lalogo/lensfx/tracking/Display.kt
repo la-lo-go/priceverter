@@ -3,7 +3,7 @@ package dev.lalogo.lensfx.tracking
 import kotlin.math.hypot
 
 /** Noise filter for the screen. Boxes may be pixels or normalized: all values are relative to the extent of the list. */
-fun List<TrackedPrice>.displayable(max: Int = 3, minStableFrames: Int = 2): List<TrackedPrice> {
+fun List<TrackedPrice>.displayable(max: Int = 12, minStableFrames: Int = 1): List<TrackedPrice> {
     val kept = filter { it.locked || it.stableFrames >= minStableFrames }
     if (kept.isEmpty()) return kept
     val l = kept.minOf { it.box.left }
