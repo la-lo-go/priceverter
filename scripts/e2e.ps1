@@ -1,0 +1,38 @@
+# One command E2E run. Starts the emulator if needed, runs the tests, pulls artifacts.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$sdk = 'C:\Android\sdk'
+$adb = "$sdk\platform-tools\adb.exe"
+$avd = 'passandroid_api37'
+if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr' }
+$env:ANDROID_HOME = $sdk
+
+function Get-Emulator { $m = & $adb devices | Select-String '^(emulator-\d+)\s+device$' | Select-Object -First 1; if ($m) { $m.Matches[0].Groups[1].Value } }
+
+$serial = Get-Emulator
+if (-not $serial) {
+    Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $avd, '-no-snapshot-save', '-no-boot-anim' -WindowStyle Minimized
+    $end = (Get-Date).AddMinutes(8)
+    while (-not $serial -and (Get-Date) -lt $end) { Start-Sleep 3; $serial = Get-Emulator }
+    if (-not $serial) { throw 'Emulator did not appear.' }
+}
+& $adb -s $serial wait-for-device
+$end = (Get-Date).AddMinutes(8)
+while ((& $adb -s $serial shell getprop sys.boot_completed).Trim() -ne '1') {
+    if ((Get-Date) -gt $end) { throw 'Boot timeout.' }
+    Start-Sleep 3
+}
+& $adb -s $serial shell input keyevent 82
+& $adb -s $serial shell settings put global window_animation_scale 0
+& $adb -s $serial shell settings put global transition_animation_scale 0
+& $adb -s $serial shell settings put global animator_duration_scale 0
+
+$env:ANDROID_SERIAL = $serial
+Push-Location $root
+try { & "$root\gradlew.bat" connectedDebugAndroidTest; $code = $LASTEXITCODE } finally { Pop-Location }
+
+$out = Join-Path $root ("e2e-artifacts\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Force $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e/. $out | Out-Null
+Write-Host "Artifacts: $out"
+exit $code
