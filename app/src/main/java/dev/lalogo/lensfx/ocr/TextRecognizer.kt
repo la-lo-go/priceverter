@@ -41,7 +41,8 @@ private fun union(a: Box, b: Box) = Box(minOf(a.left, b.left), minOf(a.top, b.to
  */
 fun OcrLine.boxOf(raw: String): Box {
     val line = text.nfkc()
-    val start = line.indexOf(raw).takeIf { it >= 0 && raw.isNotEmpty() } ?: return box
+    // The parser may write "$" where the OCR read "S" (PARSE-FAILURES 35).
+    val start = listOf(raw, raw.replace('$', 'S')).map { line.indexOf(it) }.firstOrNull { it >= 0 }?.takeIf { raw.isNotEmpty() } ?: return box
     val end = start + raw.length
     var cursor = 0
     val parts = elements.mapNotNull { e ->

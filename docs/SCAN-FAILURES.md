@@ -180,3 +180,10 @@ Rule for dots in live mode. A tap on a dot selects it and shows ONE popup with t
 | R7 | Two equal prices at two places (two "€4,99" tags) became one line. | Lines are not merged by text. Reads of one place are merged by box overlap. |
 | R8 | In the dark the user had no light. | A light button shows when the camera has a flash unit. |
 | R9 | With no price, the screen gave no help. | The hint "Point at a price tag" shows. |
+
+## Rotation (Opus review 3)
+
+| # | Failure found on the phone | Rule now |
+|---|---|---|
+| O1 | The controller sets the rotation of the still and of the analysis frames from the motion sensor. When the phone points down (a table, a low shelf), the sensor jumps between 90 and 270 degrees. The still showed turned, and the live frames were turned against the preview, so the boxes did not match the picture. Log on the phone: two stills in the same hold gave `rotationDegrees=90 exif=6` and `rotationDegrees=270 exif=8`. | Turn the live frame and the still with the screen rotation (`getSensorRotationDegrees(display.rotation)`), the same rotation as the preview. The use-case value is only a fallback before the camera is ready. |
+| O2 | Text held sideways to the screen. | It shows sideways, like in the preview, and the OCR may not read it. Accepted: the user holds the phone upright to the tag. |

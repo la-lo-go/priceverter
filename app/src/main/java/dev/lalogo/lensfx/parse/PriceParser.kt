@@ -15,6 +15,9 @@ data class PriceCandidate(
 
 private const val LONE_DIGITS = 6
 private const val MARK = "¥|€|\\$|£|₩|฿|₹|元|块|円|원|CNY|RMB|EUR|JPY|USD|GBP|KRW"
+/** OCR reads "$" as "S" (failure 35): an upper-case S not after a letter, just before a digit. */
+private val DOLLAR_AS_S = Regex("(?<![A-Za-z])S(?=\d)")
+
 private val NUM = Regex("(?<![A-Za-z0-9.,])[\\dOolIS][\\dOolIS.,]*+(?![A-Za-z])")
 private val PRE = Regex("(?<![A-Za-z])($MARK)(?![A-Za-z])\\s*$", RegexOption.IGNORE_CASE)
 private val POST = Regex("^\\s*($MARK)(?![A-Za-z])", RegexOption.IGNORE_CASE)
@@ -26,7 +29,7 @@ private val WORDS = mapOf("€" to "EUR", "$" to "USD", "£" to "GBP", "₩" to 
 private val COUNTRY_YEN = mapOf("CN" to "CNY", "JP" to "JPY")
 
 fun parsePrices(lines: List<String>, ctx: ParseContext = ParseContext()): List<PriceCandidate> =
-    lines.flatMap { parseLine(Normalizer.normalize(it, Normalizer.Form.NFKC), ctx) }
+    lines.flatMap { parseLine(Normalizer.normalize(it, Normalizer.Form.NFKC).replace(DOLLAR_AS_S, "\$"), ctx) }
         .let { all -> all.filterNot { it.currency == null && all.any { m -> m.currency != null && m.amount.compareTo(it.amount) == 0 } } }
 
 private fun parseLine(line: String, ctx: ParseContext): List<PriceCandidate> {

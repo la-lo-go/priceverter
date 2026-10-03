@@ -12,6 +12,7 @@ import dev.lalogo.lensfx.fx.convert
 import dev.lalogo.lensfx.parse.ParseContext
 import dev.lalogo.lensfx.parse.parsePrices
 import dev.lalogo.lensfx.parse.PriceCandidate
+import dev.lalogo.lensfx.tracking.Box
 import dev.lalogo.lensfx.tracking.Detection
 import dev.lalogo.lensfx.tracking.LockState
 import dev.lalogo.lensfx.tracking.PriceTracker
@@ -67,6 +68,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     private var stillJob: Job? = null
     private var lockedRef: PriceCandidate? = null
     private var staticJob: Job? = null
+    private var fallback: List<ScanItem> = emptyList()
 
     val state: StateFlow<ScanState> = _state
     val rates: StateFlow<Rates?> = container.rates
@@ -124,7 +126,16 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** One result becomes tracked prices (stable count set as satisfied), then the same display filter as live. */
-    private fun stillItems(): List<ScanItem> = PriceTracker().run { detections(stillLines).let { d -> repeat(STILL_STABLE - 1) { update(d) }; update(d) } }.displayable(max = STILL_MAX).map { ScanItem(it, convert(it)) }
+    private fun ownStillItems(): List<ScanItem> = PriceTracker().run { detections(stillLines).let { d -> repeat(STILL_STABLE - 1) { update(d) }; update(d) } }.displayable(max = STILL_MAX).map { ScanItem(it, convert(it)) }
+
+    /** The still prices, or, when the still OCR reads none, the live prices read just before the shutter (P1). */
+    private fun stillItems(): List<ScanItem> = ownStillItems().ifEmpty { fallback.map { ScanItem(it.price, convert(it.price)) } }
+
+    /** Live boxes scaled from the live frame to the still. Both are 4:3 with the same field of view. */
+    private fun List<ScanItem>.scaled(fw: Int, fh: Int, w: Int, h: Int) = if (fw <= 0 || fh <= 0) emptyList() else map { i ->
+        val b = i.price.box
+        i.copy(price = i.price.copy(box = Box(b.left * w / fw, b.top * h / fh, b.right * w / fw, b.bottom * h / fh)))
+    }
 
     private fun ScanState.withItems(list: List<ScanItem>) = copy(items = list, selectedId = selectedId.takeIf { id -> list.any { it.price.id == id } } ?: list.firstOrNull()?.price?.id)
 
@@ -142,13 +153,16 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     fun shutter(capture: (suspend () -> Bitmap)? = null, verify: Boolean = true) {
         if (_state.value.let { it.capturing || it.still != null }) return
         lockedRef = _state.value.items.firstOrNull { verify && it.price.lockState == LockState.LOCKED }?.price?.candidate
+        val live = _state.value.let { s -> Triple(if (verify) s.items else emptyList(), s.frameWidth, s.frameHeight) }
         _state.update { it.copy(capturing = true, error = null, check = null) }
         stillJob = viewModelScope.launch {
             try {
                 val bmp = withTimeout(CAPTURE_TIMEOUT_MS) { capture?.invoke() ?: checkNotNull(_state.value.frame) { "No image to freeze" } }
                 _state.update { it.copy(still = bmp, frameWidth = bmp.width, frameHeight = bmp.height, items = emptyList(), selectedId = null) }
                 stillLines = withContext(Dispatchers.Default) { container.recognizer.recognizeDetections(bmp) }
-                val ref = lockedRef.also { lockedRef = null }
+                fallback = live.first.scaled(live.second, live.third, bmp.width, bmp.height)
+                // The photo check needs a read of the photo itself, not the live fallback (L9).
+                val ref = lockedRef.also { lockedRef = null }.takeIf { ownStillItems().isNotEmpty() }
                 stillItems().let { list -> _state.update { it.copy(capturing = false).checked(list, ref) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 if (e is kotlinx.coroutines.TimeoutCancellationException) fail("Capture timed out") else throw e
@@ -171,6 +185,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     fun retake() {
         stillJob?.cancel()
         stillLines = emptyList()
+        fallback = emptyList()
         _state.update { it.copy(still = null, capturing = false, items = emptyList(), selectedId = null, error = null, check = null) }
     }
 

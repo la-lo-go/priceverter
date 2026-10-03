@@ -78,3 +78,9 @@ Rule 21 is now looser. A bare number with no currency mark is a candidate when o
 | 38 | Lone integer with a unit, percent, multiplier or prefix. | `88%`, `88 g`, `No. 88`, `x88` | No candidate. The noise rules run first. |
 | 39 | Bare number inside a phone number or date. | `+86 138 0013 8000`, `03.10.2026` | No candidate. Bad groups or many tokens in the line. |
 | 40 | Lone integer with a leading zero. | `007` | Candidate 7. The user can ignore it (certainty 0.3). |
+
+## OCR reads "$" as "S" (Opus review)
+
+| # | Failure found on the phone | Rule |
+|---|---|---|
+| 35 | OCR read the handwritten "$8000,00" as "S8o00,0". The S became the digit 5, so the price was 58000 (ten times too big, with the source currency). | An upper-case S that is not after a letter and is just before a digit is the symbol "$". |

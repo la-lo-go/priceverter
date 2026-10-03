@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Size
+import android.view.Surface
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
@@ -21,6 +22,9 @@ import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,16 +46,16 @@ private fun resolution(width: Int, height: Int) = ResolutionSelector.Builder()
 
 private fun Bitmap.turned(degrees: Int) = if (degrees == 0) this else Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
 
-/** Live frame with the rotation applied, so the text is upright. */
-private fun ImageProxy.upright(): Bitmap = toBitmap().turned(imageInfo.rotationDegrees)
+/** Live frame turned like the screen (docs/SCAN-FAILURES.md O1), so it matches the preview. */
+private fun ImageProxy.upright(degrees: Int): Bitmap = toBitmap().turned(degrees)
 
-/** Still JPEG decoded with a sample size (longest side at most 2048 px) and rotated (docs/SCAN-FAILURES.md H2, H11). */
-private fun ImageProxy.still(): Bitmap {
+/** Still JPEG decoded with a sample size (longest side at most 2048 px) and turned like the screen. `BitmapFactory` ignores EXIF, so the pixels are in sensor order (H2, H11, O1). */
+private fun ImageProxy.still(degrees: Int): Bitmap {
     val bytes = ByteArray(planes[0].buffer.remaining()).also { planes[0].buffer.get(it) }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
     val sample = generateSequence(1) { it * 2 }.first { maxOf(bounds.outWidth, bounds.outHeight) / it <= MAX_STILL_SIDE }
     val bmp = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })) { "Cannot decode the still" }
-    return bmp.turned(imageInfo.rotationDegrees)
+    return bmp.turned(degrees)
 }
 
 /** Gallery image: sample size so the longest side is at most 2048 px. `ImageDecoder` applies the EXIF rotation. A decode error or a memory error ends as an error text (docs/SCAN-FAILURES.md G2 to G4). */
@@ -67,8 +71,26 @@ suspend fun decodeImage(context: Context, uri: Uri): Bitmap = withContext(Dispat
 }
 
 /** CameraX controller: preview, high-resolution still, analysis at most 7 times a second. Tap-to-focus and pinch-to-zoom are built in (docs/SCAN-FAILURES.md items 1 to 3, 8 to 10, H1 to H11). */
-class CameraSession(context: Context, onFrame: (() -> Bitmap) -> Unit, onError: (String) -> Unit) {
+class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Unit, onError: (String) -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
+
+    /** Sensor orientation of the back camera. Read one time on the main thread (`cameraInfo` throws on other threads), when the camera is ready. */
+    @Volatile private var sensorDegrees: Int? = null
+
+    /** Light state. It lives here, not in the bottom bar, so it stays true when the bar leaves the screen (T-L1). */
+    var torchOn by mutableStateOf(false)
+        private set
+
+    /**
+     * Rotation that turns the sensor image like the screen (O1). The controller sets the use-case rotation from the motion sensor, and that
+     * sensor jumps between 90 and 270 degrees when the phone points down at a shelf or a table. The screen rotation does not jump, and it is
+     * the rotation of the preview. `Display.getRotation` is safe on any thread. [fallback] is the use-case value, used only before the camera is ready.
+     */
+    private fun screenDegrees(fallback: Int): Int {
+        val sensor = sensorDegrees ?: return fallback
+        val screen = runCatching { context.display.rotation }.getOrDefault(Surface.ROTATION_0) * 90
+        return (sensor - screen + 360) % 360
+    }
     val controller = LifecycleCameraController(context).apply {
         setEnabledUseCases(LifecycleCameraController.IMAGE_CAPTURE or LifecycleCameraController.IMAGE_ANALYSIS)
         imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
@@ -79,11 +101,12 @@ class CameraSession(context: Context, onFrame: (() -> Bitmap) -> Unit, onError: 
         imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
         var last = 0L
         setImageAnalysisAnalyzer(executor) { p ->
-            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright() } } }
+            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright(screenDegrees(it.imageInfo.rotationDegrees)) } } }
         }
         initializationFuture.addListener(
             {
                 val failure = runCatching { initializationFuture.get() }.exceptionOrNull()
+                sensorDegrees = runCatching { cameraInfo?.sensorRotationDegrees }.getOrNull()
                 Handler(Looper.getMainLooper()).post { (failure?.message ?: failure?.toString() ?: "Camera not available".takeIf { cameraInfo == null })?.let(onError) }
             },
             ContextCompat.getMainExecutor(context),
@@ -95,18 +118,19 @@ class CameraSession(context: Context, onFrame: (() -> Bitmap) -> Unit, onError: 
         controller.takePicture(
             executor,
             object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) = c.resumeWith(runCatching { image.use { it.still() } })
+                override fun onCaptureSuccess(image: ImageProxy) = c.resumeWith(runCatching { image.use { it.still(screenDegrees(it.imageInfo.rotationDegrees)) } })
                 override fun onError(exception: ImageCaptureException) = c.resumeWithException(exception)
             },
         )
     }
 
-    /** True when the camera has a flash unit (known after init). */
-    val hasTorch get() = controller.cameraInfo?.hasFlashUnit() == true
+    /** True when the camera has a flash unit (known after the bind). The screen reads it on the main thread, so it also stores the sensor orientation. */
+    val hasTorch get() = controller.cameraInfo?.also { sensorDegrees = it.sensorRotationDegrees }?.hasFlashUnit() == true
 
-    fun torch(on: Boolean) { controller.enableTorch(on) }
+    /** Main thread only. */
+    fun torch(on: Boolean) { torchOn = on; controller.enableTorch(on) }
 
-    fun close() { controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
+    fun close() { torch(false); controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
 }
 
 @Composable

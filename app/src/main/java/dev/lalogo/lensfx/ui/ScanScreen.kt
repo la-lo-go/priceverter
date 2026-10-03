@@ -300,8 +300,9 @@ private fun RoundButton(icon: Int, description: String, tag: String, enabled: Bo
 /** Live: gallery, shutter, light, the hints and an error text. Still: the raw read of the selected chip, the photo check and Retake. */
 @Composable
 private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, onGallery: () -> Unit, modifier: Modifier) {
+    // The light goes off when the photo is taken (T-L2): the still does not need it.
+    LaunchedEffect(state.still != null) { if (state.still != null) session?.torch(false) }
     if (state.still == null) Column(modifier.fillMaxWidth().safeDrawingPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        var torch by remember { mutableStateOf(false) }
         state.error?.let { Text(stringResource(R.string.panel_error, it), Modifier.padding(8.dp).testTag("panel_error"), color = Color.White) }
         when {
             state.items.any { it.price.lockState == LockState.UNSURE } -> Hint(stringResource(R.string.hint_unsure), "hint_unsure")
@@ -316,14 +317,14 @@ private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSessio
             )
             RoundButton(R.drawable.ic_gallery, galleryLabel, "gallery", !state.capturing, false, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), onGallery)
             if (session?.hasTorch == true) RoundButton(
-                R.drawable.ic_flash, stringResource(if (torch) R.string.action_torch_off else R.string.action_torch_on), "torch", true, torch, Modifier.align(Alignment.CenterEnd).padding(end = 32.dp),
-            ) { torch = !torch; session.torch(torch) }
+                R.drawable.ic_flash, stringResource(if (session.torchOn) R.string.action_torch_off else R.string.action_torch_on), "torch", true, session.torchOn, Modifier.align(Alignment.CenterEnd).padding(end = 32.dp),
+            ) { session.torch(!session.torchOn) }
         }
-    } else Panel(state, vm::retake, modifier)
+    } else Panel(state, vm.settings.collectAsStateWithLifecycle().value.homeCurrency, vm::retake, modifier)
 }
 
 @Composable
-private fun Panel(state: ScanState, onRetake: () -> Unit, modifier: Modifier) {
+private fun Panel(state: ScanState, home: String, onRetake: () -> Unit, modifier: Modifier) {
     val shown = state.items.firstOrNull { it.price.id == state.selectedId }
     val unclear = stringResource(R.string.currency_unclear)
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -336,7 +337,9 @@ private fun Panel(state: ScanState, onRetake: () -> Unit, modifier: Modifier) {
                 ?: shown?.let { stringResource(R.string.panel_read, it.price.candidate.raw, it.price.candidate.currency ?: unclear) }
                 ?: stringResource(if (state.capturing) R.string.scan_reading else R.string.scan_no_price)
             Column(Modifier.weight(1f)) {
-                Text(text, Modifier.testTag("panel_raw"), style = MaterialTheme.typography.titleLarge)
+                Text(text, Modifier.testTag("panel_raw"), style = MaterialTheme.typography.titleMedium)
+                // The conversion of the shown price, large: the reason the user took the photo.
+                shown?.converted?.takeIf { state.error == null }?.let { Text("≈ ${money(it, home)}", Modifier.testTag("panel_converted"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
                 state.check?.let { Text(stringResource(if (it.agrees) R.string.check_agrees else R.string.check_differs, it.photoRaw), Modifier.testTag("panel_check"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             }
             Button(onRetake, Modifier.testTag("retake")) { Text(stringResource(R.string.action_retake)) }
