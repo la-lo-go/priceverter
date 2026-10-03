@@ -54,7 +54,10 @@
     <string name="panel_read">%1$s · %2$s</string>
     <string name="chip_select">Select price</string>
     <string name="chip_choose">Choose currency</string>
-    <string name="choose_currency">Which currency is this?</string>
+    <string name="mode_to_dots">Show dots</string>
+    <string name="mode_to_numbers">Show numbers</string>
+    <string name="dot_speech">Price %1$s %2$s, tap to convert</string>
+    <string name="dot_convert">Convert price</string>
     <string name="state_verifying">Verifying</string>
     <string name="state_locked">Locked</string>
     <string name="state_unsure">Not sure</string>

@@ -13,6 +13,7 @@ data class PriceCandidate(
     val certainty: Float,
 )
 
+private const val LONE_DIGITS = 6
 private const val MARK = "¥|€|\\$|£|₩|฿|₹|元|块|円|원|CNY|RMB|EUR|JPY|USD|GBP|KRW"
 private val NUM = Regex("(?<![A-Za-z0-9.,])[\\dOolIS][\\dOolIS.,]*+(?![A-Za-z])")
 private val PRE = Regex("(?<![A-Za-z])($MARK)(?![A-Za-z])\\s*$", RegexOption.IGNORE_CASE)
@@ -26,6 +27,7 @@ private val COUNTRY_YEN = mapOf("CN" to "CNY", "JP" to "JPY")
 
 fun parsePrices(lines: List<String>, ctx: ParseContext = ParseContext()): List<PriceCandidate> =
     lines.flatMap { parseLine(Normalizer.normalize(it, Normalizer.Form.NFKC), ctx) }
+        .let { all -> all.filterNot { it.currency == null && all.any { m -> m.currency != null && m.amount.compareTo(it.amount) == 0 } } }
 
 private fun parseLine(line: String, ctx: ParseContext): List<PriceCandidate> {
     val nums = NUM.findAll(line).map { it.range.first to it.value.trimEnd('.', ',') }.toList()
@@ -44,14 +46,15 @@ private fun candidate(line: String, tok: String, before: String, after: String, 
     val raw = pre?.let { before.substring(it.range.first) + tok } ?: post?.let { tok + after.substring(0, it.range.last + 1) } ?: tok
     val mark = (pre ?: post)?.groupValues?.get(1)?.uppercase()
     return when {
-        mark == null -> bare(amount, tok, raw, ctx)
+        mark == null -> bare(amount, tok, raw, line, ctx)
         mark == "¥" -> yen(line, ctx).let { (cur, amb, cert) -> PriceCandidate(amount, cur, amb, raw, cert) }
         else -> PriceCandidate(amount, WORDS[mark] ?: mark, false, raw, 1f)
     }
 }
 
-private fun bare(amount: BigDecimal, tok: String, raw: String, ctx: ParseContext) =
-    amount.takeIf { ctx.sourceCurrency != null && (it.scale() > 0 || SEP.containsMatchIn(tok)) }?.let { PriceCandidate(it, ctx.sourceCurrency, true, raw, 0.3f) }
+/** Bare number: a decimal part, a thousands mark, or the only token of the line with at most 6 digits. The currency is the source currency, or null. */
+private fun bare(amount: BigDecimal, tok: String, raw: String, line: String, ctx: ParseContext) =
+    amount.takeIf { it.scale() > 0 || SEP.containsMatchIn(tok) || (line.trim() == tok && tok.length <= LONE_DIGITS) }?.let { PriceCandidate(it, ctx.sourceCurrency, true, raw, 0.3f) }
 
 private fun amountOf(tok: String, before: String, after: String) =
     tok.takeIf { t -> t.any { it.isDigit() } && !UNIT.containsMatchIn(after) && !NOISE_PRE.containsMatchIn(before) }?.let { parseAmount(it.map { c -> FIX[c] ?: c }.joinToString("")) }

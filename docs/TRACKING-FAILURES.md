@@ -59,3 +59,15 @@ The check counts `update` calls. It does not read time. A frame agrees when the 
 ## How to check
 
 Check these items in the E2E run of milestone 5. Feed a recorded sequence of detections. Save the tracker output as a JSON report in `e2e-artifacts/`.
+
+## Looser filters and dots mode
+Rule 19 changes: `displayable` shows 12 prices at most in live mode (`max = 12`) with `minStableFrames = 1`. The still photo shows all prices, 20 at most. The rank order does not change (rules 21, 22 and 25).
+
+| # | Failure | Effect if not handled | Rule |
+|---|---|---|---|
+| 41 | Many dots overlap (12 prices in a small area). | The user cannot tap the right dot. | The dot is drawn on the top edge of the box, centered. A selected or locked dot is drawn last, so it stays on top. The user moves closer to separate the dots. |
+| 42 | A dot is under a finger tap target. | The finger covers the number. | The dot is 14 dp, above the corner of the box. The touch target is 48 dp. The dot does not cover the digits. |
+| 43 | A dot is over a number that is not a price. | The user taps a wrong dot. | The popup shows the raw read. The user sees the mistake. The dot is dim when the confidence is low. |
+| 44 | A bare number with unknown currency has a dot. | The popup has no conversion. | The popup shows `raw ?`. A tap on the popup opens the currency picker. |
+| 45 | A single frame (`minStableFrames = 1`) gives a false price. | A dot blinks. | The dot is small. The track must still match by IOU to stay. A false price lives at most 4 frames (rule 20 of the tracker). The locked state needs 6 agreeing frames. |
+| 46 | The user selects a dot, then the track vanishes. | The popup floats over nothing. | The popup shows only when the selected id is in the displayed list. If not, it is hidden. |

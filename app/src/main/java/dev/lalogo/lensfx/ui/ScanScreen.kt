@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,14 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -68,6 +68,7 @@ import dev.lalogo.lensfx.camera.CameraPreview
 import dev.lalogo.lensfx.camera.FrameSource
 import dev.lalogo.lensfx.camera.decodeImage
 import dev.lalogo.lensfx.camera.rememberCameraSession
+import dev.lalogo.lensfx.data.DisplayMode
 import dev.lalogo.lensfx.pipeline.ScanItem
 import dev.lalogo.lensfx.pipeline.ScanState
 import dev.lalogo.lensfx.pipeline.ScanViewModel
@@ -81,7 +82,10 @@ private const val CHIP_ALPHA = 0.92f
 private const val CHIP_ALPHA_LOW = 0.8f
 private const val SOURCE = "source"
 private const val HOME = "home"
-private val YEN = listOf("CNY", "JPY")
+private const val PRICE = "price"
+private val DOT_SIZE = 14.dp
+private val DOT_LIFT = 7.dp
+private val DOT_COLORS = mapOf(Level.HIGH to Color(0xFF2E7D32), Level.MEDIUM to Color(0xFFF9A825), Level.LOW to Color(0xFFC62828))
 
 private fun money(value: Double, code: String) = NumberFormat.getCurrencyInstance().apply { currency = Currency.getInstance(code) }.format(value)
 
@@ -117,7 +121,7 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val rates by vm.rates.collectAsStateWithLifecycle()
-    var choosing by remember { mutableStateOf(false) }
+    var popup by remember(settings.displayMode) { mutableStateOf<Int?>(null) }
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     // The launcher has a saved key, so a result after process death reaches the new view model (G8).
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.importImage { decodeImage(context, it) } } }
@@ -129,14 +133,16 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
             if (session != null) CameraPreview(Modifier.fillMaxSize(), session)
             if (state.still != null) Box(Modifier.fillMaxSize().background(Color.Black))
             (state.still ?: state.frame)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            Chips(state.items, state.frameWidth, state.frameHeight, settings.homeCurrency, state.selectedId, state.still != null) { id ->
-                if (state.still == null) vm.toggleLock(id) else {
-                    if (state.items.firstOrNull { it.price.id == id }?.price?.candidate?.currency == null) choosing = true
-                    vm.select(id)
-                }
-            }
+            val unclear = { id: Int -> state.items.firstOrNull { it.price.id == id }?.price?.candidate?.currency == null }
+            val tap = { id: Int -> if (unclear(id)) { picking = PRICE; vm.select(id) } else if (state.still == null) vm.toggleLock(id) else vm.select(id) }
+            if (settings.displayMode == DisplayMode.DOTS) Dots(
+                state.items, state.frameWidth, state.frameHeight, settings.homeCurrency, popup,
+                { id -> popup = id; if (unclear(id)) { picking = PRICE; vm.select(id) } else if (state.still == null) vm.pick(id) else vm.select(id) },
+                { id -> popup = null; if (unclear(id)) picking = PRICE else if (state.still == null) vm.unlock() },
+                { popup = null },
+            ) else Chips(state.items, state.frameWidth, state.frameHeight, settings.homeCurrency, state.selectedId, state.still != null, tap)
             BottomBar(state, vm, session?.let { s -> { s.capture() } }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.align(Alignment.BottomCenter))
-            TopBar(settings.sourceCurrency ?: detected, settings.sourceCurrency == null, settings.homeCurrency, { picking = SOURCE }, { vm.swap(detected) }, { picking = HOME }, onSettings, Modifier.align(Alignment.TopCenter))
+            TopBar(settings.sourceCurrency ?: detected, settings.sourceCurrency == null, settings.homeCurrency, { picking = SOURCE }, { vm.swap(detected) }, { picking = HOME }, onSettings, settings.displayMode, { vm.setMode(if (settings.displayMode == DisplayMode.DOTS) DisplayMode.NUMBERS else DisplayMode.DOTS) }, Modifier.align(Alignment.TopCenter))
         }
     }
     picking?.let { which ->
@@ -145,15 +151,10 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
             selected = current,
             options = ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted(),
             allowAuto = which == SOURCE,
-            onSelect = { code -> picking = null; if (which == SOURCE) vm.setSource(code) else code?.let(vm::setHome) },
+            onSelect = { code -> picking = null; if (which == HOME) code?.let(vm::setHome) else vm.setSource(code) },
             onDismiss = { picking = null },
         )
     }
-    if (choosing) AlertDialog(
-        onDismissRequest = { choosing = false },
-        title = { Text(stringResource(R.string.choose_currency)) },
-        confirmButton = { Row(Modifier.semantics { testTagsAsResourceId = true }) { YEN.forEach { c -> TextButton({ vm.setSource(c); choosing = false }, Modifier.testTag("choose_$c")) { Text(c) } } } },
-    )
 }
 
 /** TalkBack state of a live chip. Null when the chip is not locked. */
@@ -171,14 +172,64 @@ private fun LockState?.mark() = when (this) {
     else -> null
 }
 
+/** Scale and offset that map frame pixels to the screen (the image is centered and fitted). */
+private fun fit(w: Int, h: Int, fw: Int, fh: Int): Triple<Float, Float, Float> =
+    (if (fw > 0 && fh > 0) minOf(w / fw.toFloat(), h / fh.toFloat()) else 0f).let { Triple(it, (w - fw * it) / 2, (h - fh * it) / 2) }
+
+/** Dots mode. A dot of 14 dp sits on the top edge of the price box. Its target is 48 dp. A tap shows ONE popup (see docs/SCAN-FAILURES.md, section Looser filters and dots mode). */
+@Composable
+private fun Dots(items: List<ScanItem>, fw: Int, fh: Int, home: String, popupId: Int?, onDot: (Int) -> Unit, onPopup: (Int) -> Unit, onHide: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val w = constraints.maxWidth
+    val h = constraints.maxHeight
+    val (scale, dx, dy) = fit(w, h, fw, fh)
+    val lift = with(LocalDensity.current) { DOT_LIFT.toPx() }
+    fun cx(i: ScanItem) = dx + (i.price.box.left + i.price.box.right) / 2 * scale
+    fun cy(i: ScanItem) = dy + i.price.box.top * scale - lift
+    if (popupId != null) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onHide))
+    items.withIndex().sortedBy { (_, i) -> i.price.id == popupId || i.price.lockState != LockState.NONE }.forEach { (index, i) ->
+        val on = i.price.id == popupId || i.price.lockState != LockState.NONE
+        val speech = stringResource(R.string.dot_speech, i.price.candidate.amount.stripTrailingZeros().toPlainString(), name(i.price.candidate.currency))
+        val state = i.price.lockState.word()
+        val label = stringResource(R.string.dot_convert)
+        Box(
+            Modifier.layout { m, c ->
+                val p = m.measure(c)
+                layout(p.width, p.height) { p.place((cx(i) - p.width / 2).roundToInt().coerceIn(0, maxOf(0, w - p.width)), (cy(i) - p.height / 2).roundToInt().coerceIn(0, maxOf(0, h - p.height))) }
+            }.size(MIN_TOUCH).testTag("dot_$index")
+                .semantics(mergeDescendants = true) { contentDescription = speech; state?.let { stateDescription = it } }
+                .clickable(onClickLabel = label) { onDot(i.price.id) },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (i.price.lockState == LockState.VERIFYING) CircularProgressIndicator({ i.price.lockProgress }, Modifier.size(28.dp).clearAndSetSemantics {}, color = Color.White, strokeWidth = 2.dp)
+            Box(Modifier.size(if (on) DOT_SIZE + 4.dp else DOT_SIZE).border(1.dp, Color.Black, CircleShape).padding(1.dp).border(2.dp, Color.White, CircleShape).padding(2.dp).clip(CircleShape).background(DOT_COLORS.getValue(i.price.level)))
+        }
+    }
+    items.firstOrNull { it.price.id == popupId }?.let { i ->
+        val colors = MaterialTheme.colorScheme
+        val locked = i.price.lockState == LockState.LOCKED
+        val popupSpeech = i.speech(home)
+        Surface(
+            Modifier.layout { m, c ->
+                val p = m.measure(c)
+                val gap = (MIN_TOUCH / 2).roundToPx()
+                val above = cy(i).roundToInt() - gap - p.height
+                layout(p.width, p.height) { p.place((cx(i) - p.width / 2).roundToInt().coerceIn(0, maxOf(0, w - p.width)), (if (above < 0) cy(i).roundToInt() + gap else above).coerceIn(0, maxOf(0, h - p.height))) }
+            }.testTag("dot_popup").semantics(mergeDescendants = true) { contentDescription = popupSpeech; liveRegion = LiveRegionMode.Polite }.clickable { onPopup(i.price.id) },
+            shape = RoundedCornerShape(16.dp),
+            color = (if (locked) colors.tertiaryContainer else colors.surfaceContainerHigh).copy(alpha = CHIP_ALPHA),
+            contentColor = if (locked) colors.onTertiaryContainer else colors.onSurface,
+        ) {
+            Text(listOfNotNull(i.price.lockState.mark(), i.label(home), i.converted?.let { i.price.candidate.raw }).joinToString(" · "), Modifier.sizeIn(minHeight = MIN_TOUCH).padding(horizontal = 12.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
 /** The chip sits above the price box. It goes below only when there is no room at the top. It stays inside the screen. A verifying, locked or unsure chip is drawn last. */
 @Composable
 private fun Chips(items: List<ScanItem>, fw: Int, fh: Int, home: String, selectedId: Int?, still: Boolean, onTap: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val w = constraints.maxWidth
     val h = constraints.maxHeight
-    val scale = if (fw > 0 && fh > 0) minOf(w / fw.toFloat(), h / fh.toFloat()) else 0f
-    val dx = (w - fw * scale) / 2
-    val dy = (h - fh * scale) / 2
+    val (scale, dx, dy) = fit(w, h, fw, fh)
     val colors = MaterialTheme.colorScheme
     items.sortedBy { it.price.id == selectedId || it.price.lockState != LockState.NONE }.forEach { i ->
         val lock = i.price.lockState.takeIf { !still }

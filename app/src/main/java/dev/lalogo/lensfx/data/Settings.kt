@@ -14,8 +14,10 @@ import java.util.Locale
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class DisplayMode { NUMBERS, DOTS }
+
 /** [sourceCurrency] null means Auto. */
-data class Settings(val homeCurrency: String, val sourceCurrency: String?, val forceOffline: Boolean, val theme: ThemeMode)
+data class Settings(val homeCurrency: String, val sourceCurrency: String?, val forceOffline: Boolean, val theme: ThemeMode, val displayMode: DisplayMode = DisplayMode.NUMBERS)
 
 /** Currency of the device locale, or EUR when the locale has none. */
 fun localeCurrency(locale: Locale = Locale.getDefault()): String = runCatching { Currency.getInstance(locale).currencyCode }.getOrDefault("EUR")
@@ -26,6 +28,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     private val source = stringPreferencesKey("source")
     private val offline = booleanPreferencesKey("force_offline")
     private val theme = stringPreferencesKey("theme")
+    private val mode = stringPreferencesKey("display_mode")
 
     val defaults = Settings(defaultHome, null, false, ThemeMode.SYSTEM)
 
@@ -35,6 +38,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
             p[source],
             p[offline] ?: false,
             p[theme]?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.SYSTEM,
+            p[mode]?.let { m -> DisplayMode.entries.firstOrNull { it.name == m } } ?: DisplayMode.NUMBERS,
         )
     }
 
@@ -47,4 +51,6 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     suspend fun setForceOffline(on: Boolean) = write { it[offline] = on }
 
     suspend fun setTheme(mode: ThemeMode) = write { it[theme] = mode.name }
+
+    suspend fun setDisplayMode(value: DisplayMode) = write { it[mode] = value.name }
 }

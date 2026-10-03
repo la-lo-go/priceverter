@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import dev.lalogo.lensfx.R
+import dev.lalogo.lensfx.data.DisplayMode
 
 internal const val BAR_SCRIM = 0.65f
 internal val MIN_TOUCH = 48.dp
@@ -40,13 +41,22 @@ private fun BarButton(text: String, description: String, tag: String, onClick: (
     contentAlignment = Alignment.Center,
 ) { Text(text, Modifier.clearAndSetSemantics {}, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1) }
 
+/** One 48 dp icon target. */
+@Composable
+private fun IconTarget(icon: Int, description: String, tag: String, onClick: () -> Unit) = Box(
+    Modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).testTag(tag).semantics { contentDescription = description },
+    contentAlignment = Alignment.Center,
+) { Icon(painterResource(icon), null, Modifier.clearAndSetSemantics {}, tint = Color.White) }
+
 /** `source ▾ ⇄ home ▾` and the gear. [source] is the chosen or detected code (null: `Auto`). [auto] is true when the setting is Auto (docs/SCAN-FAILURES.md T1 to T12). */
 @Composable
-fun TopBar(source: String?, auto: Boolean, home: String, onSource: () -> Unit, onSwap: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+fun TopBar(source: String?, auto: Boolean, home: String, onSource: () -> Unit, onSwap: () -> Unit, onHome: () -> Unit, onSettings: () -> Unit, mode: DisplayMode, onMode: () -> Unit, modifier: Modifier) {
     val autoWord = stringResource(R.string.settings_source_auto)
     val sourceText = source ?: autoWord
     val sourceLabel = stringResource(if (auto && source != null) R.string.bar_source_detected else R.string.bar_source, sourceText)
     val settingsLabel = stringResource(R.string.settings_title)
+    val dots = mode == DisplayMode.DOTS
+    val modeLabel = stringResource(if (dots) R.string.mode_to_numbers else R.string.mode_to_dots)
     Row(
         modifier.fillMaxWidth().safeDrawingPadding().padding(4.dp).semantics { isTraversalGroup = true; traversalIndex = -1f },
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -57,10 +67,9 @@ fun TopBar(source: String?, auto: Boolean, home: String, onSource: () -> Unit, o
             BarButton("⇄", stringResource(R.string.bar_swap), "bar_swap", onSwap)
             BarButton("$home ▾", stringResource(R.string.bar_home, home), "bar_home", onHome)
         }
-        Box(
-            Modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).clip(CircleShape).background(Color.Black.copy(alpha = BAR_SCRIM))
-                .clickable(onClick = onSettings).testTag("settings_button").semantics { contentDescription = settingsLabel },
-            contentAlignment = Alignment.Center,
-        ) { Icon(painterResource(R.drawable.ic_settings), null, Modifier.clearAndSetSemantics {}, tint = Color.White) }
+        Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = BAR_SCRIM))) {
+            IconTarget(if (dots) R.drawable.ic_numbers else R.drawable.ic_dots, modeLabel, "mode_toggle", onMode)
+            IconTarget(R.drawable.ic_settings, settingsLabel, "settings_button", onSettings)
+        }
     }
 }

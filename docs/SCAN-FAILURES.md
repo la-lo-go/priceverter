@@ -146,3 +146,23 @@ This section lists the failure cases of three changes. It comes before the code.
 | G13 | A price is LOCKED live, and the user picks a gallery image. | The gallery image is a different picture. The photo check is not made (no `Confirmed by photo` and no `Photo differs`). |
 
 E2E verification: `ScanE2ETest` checks the top bar swap on the CN image, the live lock flow on the injected image (verifying, then LOCKED), the `Confirmed by photo` mark after the shutter, and the gallery flow with the Photo Picker (UiAutomator). `GalleryE2ETest` is not needed unless the picker automation is too brittle.
+
+## Looser filters and dots mode
+The setting `displayMode` is `NUMBERS` (default) or `DOTS`. It is in the DataStore. The button `mode_toggle` (48 dp, near the gallery button) changes it. The content description names the target mode (`Show dots` or `Show numbers`). The still photo uses the same mode.
+
+Rule for dots in live mode. A tap on a dot selects it and shows ONE popup with the conversion and the raw read. It also starts the verified lock (same call as the chip tap). A tap on the popup unlocks if a check runs, and hides the popup. A tap on the empty screen hides the popup. A tap on another dot moves the popup and moves the lock. The popup of a locked dot shows the lock mark. On a still photo, a tap on a dot only selects it (no lock, L15).
+
+| # | Failure | Expected behavior |
+|---|---|---|
+| D1 | Many dots overlap. | Each dot has its own tap target. The last one drawn is on top. The selected dot is drawn last. |
+| D2 | A dot is under a finger. | The dot is 14 dp on the top edge of the box, centered. The 48 dp target is centered on the dot. The digits stay visible. |
+| D3 | A dot is over a number that is not a price. | The popup shows the raw read. The user taps elsewhere to hide it. |
+| D4 | A dot has a bare number with unknown currency. | The tap opens the currency picker. The choice is saved as the source currency. The dots resolve again and the popup shows the conversion. |
+| D5 | The user taps a dot and no rate exists. | The popup shows `raw ?`. A tap on the popup opens the currency picker only if the currency is unknown. Otherwise the popup stays as a plain text. |
+| D6 | The user changes the mode while a lock is VERIFYING. | The lock stays in the tracker. The dot of the locked price shows the progress ring and the mark. The mode change does not call `unlock`. |
+| D7 | The mode is saved, but the setting store is not readable. | `settings` falls back to the defaults. The mode is `NUMBERS`. The setter ignores a write error. No crash. |
+| D8 | Dots on a still photo. | The dots use the same positions as chips. A tap selects the dot and shows the popup. The panel shows the raw read of the selected dot. |
+| D9 | The popup goes outside of the screen. | The popup is clamped to the screen like a chip. |
+| D10 | TalkBack. | A dot has the description `Price 128 yuan, tap to convert` and the lock state. The popup is a polite live region. |
+| D11 | The user turns the screen into NUMBERS while a popup shows. | The popup is removed. The chips show. The selected id does not change. |
+| D12 | Live tap on a price with unknown currency. | The tap opens the currency picker (no lock). This is the same for chips and dots. The yen dialog is removed. The picker is the only mechanism. |
