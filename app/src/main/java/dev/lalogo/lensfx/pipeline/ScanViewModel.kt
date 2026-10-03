@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.lalogo.lensfx.AppContainer
 import dev.lalogo.lensfx.camera.FrameSource
+import dev.lalogo.lensfx.data.Settings
 import dev.lalogo.lensfx.fx.Rates
 import dev.lalogo.lensfx.fx.convert
 import dev.lalogo.lensfx.parse.ParseContext
@@ -15,13 +16,14 @@ import dev.lalogo.lensfx.tracking.TrackedPrice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Home currency. Milestone 6 replaces this constant with a setting. */
-const val HOME_CURRENCY = "EUR"
 private const val STATIC_FRAME_DELAY_MS = 140L
 
 /** A tracked price and its value in the home currency (null when the rate or the currency is missing). */
@@ -37,7 +39,7 @@ data class ScanState(
 )
 
 /** Runs frame -> OCR -> parse -> track -> convert. See docs/SCAN-FAILURES.md. */
-class ScanViewModel(private val container: AppContainer, val homeCurrency: String = HOME_CURRENCY) : ViewModel() {
+class ScanViewModel(private val container: AppContainer) : ViewModel() {
     private val tracker = PriceTracker()
     private val busy = AtomicBoolean(false)
     private val _state = MutableStateFlow(ScanState())
@@ -46,6 +48,12 @@ class ScanViewModel(private val container: AppContainer, val homeCurrency: Strin
 
     val state: StateFlow<ScanState> = _state
     val rates: StateFlow<Rates?> = container.rates
+    val settings: StateFlow<Settings> = container.settingsRepository.settings.stateIn(viewModelScope, SharingStarted.Eagerly, container.settingsRepository.defaults)
+
+    init {
+        // Convert the shown chips again when the home currency or the rates change (also while frozen).
+        viewModelScope.launch { combine(settings, rates, ::Pair).collect { _state.update { s -> s.copy(items = s.items.map { i -> i.copy(converted = convert(i.price)) }) } } }
+    }
 
     /** Camera path. Drops the frame when the last frame is still in OCR or the screen is frozen (item 3, 11). */
     fun submit(frame: Bitmap) {
@@ -70,9 +78,9 @@ class ScanViewModel(private val container: AppContainer, val homeCurrency: Strin
     private suspend fun process(frame: Bitmap) {
         try {
             lastFrame = frame
-            val ctx = ParseContext(country = container.country)
+            val ctx = ParseContext(country = container.country, sourceCurrency = settings.value.sourceCurrency)
             val detections = container.recognizer.recognizeDetections(frame).flatMap { l -> parsePrices(listOf(l.text), ctx).map { Detection(it, l.box, l.confidence) } }
-            if (!_state.value.frozen) _state.update { it.copy(frameWidth = frame.width, frameHeight = frame.height, items = tracker.update(detections).map(::item), error = null) }
+            if (!_state.value.frozen) _state.update { it.copy(frameWidth = frame.width, frameHeight = frame.height, items = tracker.update(detections).map { ScanItem(it, convert(it)) }, error = null) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -82,7 +90,7 @@ class ScanViewModel(private val container: AppContainer, val homeCurrency: Strin
         }
     }
 
-    private fun item(p: TrackedPrice) = ScanItem(p, p.candidate.currency?.let { container.rates.value?.convert(p.candidate.amount.toDouble(), it, homeCurrency) })
+    private fun convert(p: TrackedPrice) = p.candidate.currency?.let { container.rates.value?.convert(p.candidate.amount.toDouble(), it, settings.value.homeCurrency) }
 
     fun reportError(message: String) = _state.update { it.copy(error = message) }
 
