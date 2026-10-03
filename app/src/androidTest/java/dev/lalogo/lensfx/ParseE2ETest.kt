@@ -1,0 +1,71 @@
+package dev.lalogo.lensfx
+
+import android.graphics.BitmapFactory
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import com.google.mlkit.common.sdkinternal.MlKitContext
+import dev.lalogo.lensfx.ocr.TextRecognizer
+import dev.lalogo.lensfx.parse.ParseContext
+import dev.lalogo.lensfx.parse.PriceCandidate
+import dev.lalogo.lensfx.parse.parsePrices
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+import java.math.BigDecimal
+
+private const val PARSE_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-parse"
+
+/**
+ * E2E for docs/OCR-FAILURES.md: OCR then parser over testimages/manifest.json.
+ * A mismatch does not fail the test. The report `report-parse.json` holds the result per image.
+ */
+class ParseE2ETest {
+    private val instr = InstrumentationRegistry.getInstrumentation()
+
+    // Ambiguous yen images with a known currency get the matching country. Other images get no context.
+    private fun context(m: JSONObject) = when {
+        !m.getBoolean("ambiguous") -> ParseContext()
+        m.isNull("expectedCurrency") -> ParseContext()
+        else -> ParseContext(country = if (m.getString("expectedCurrency") == "CNY") "CN" else "JP")
+    }
+
+    private fun matches(m: JSONObject, got: List<PriceCandidate>): Boolean {
+        if (m.isNull("expectedAmount")) return got.isEmpty()
+        val amount = BigDecimal(m.getString("expectedAmount"))
+        val hit = got.firstOrNull { it.amount.compareTo(amount) == 0 } ?: return false
+        val currencyOk = hit.currency == m.optString("expectedCurrency").takeIf { !m.isNull("expectedCurrency") }
+        return currencyOk && (m.isNull("expectedCurrency") && m.getBoolean("ambiguous")).let { !it || hit.ambiguous }
+    }
+
+    private fun run(rec: TextRecognizer, m: JSONObject): JSONObject = JSONObject().put("file", m.getString("file")).also { r ->
+        r.put("expected", JSONObject().put("currency", m.opt("expectedCurrency")).put("amount", m.opt("expectedAmount")).put("ambiguous", m.getBoolean("ambiguous")))
+        runCatching {
+            val bmp = instr.context.assets.open("testimages/" + m.getString("file")).use { BitmapFactory.decodeStream(it) }
+            val lines = runBlocking { rec.recognizeLines(bmp) }
+            val got = parsePrices(lines, context(m))
+            r.put("ocrLines", JSONArray(lines))
+            r.put("got", JSONArray(got.map { JSONObject().put("currency", it.currency ?: JSONObject.NULL).put("amount", it.amount.toPlainString()).put("ambiguous", it.ambiguous).put("raw", it.raw).put("certainty", it.certainty.toDouble()) }))
+            r.put("pass", matches(m, got))
+        }.onFailure { r.put("error", it.toString()).put("pass", false) }
+    }
+
+    @Test
+    fun ocr_and_parse_all_test_images() {
+        // The test process has no app manifest, so the ML Kit init provider did not run.
+        MlKitContext.initializeIfNeeded(instr.targetContext)
+        val manifest = JSONArray(instr.context.assets.open("testimages/manifest.json").bufferedReader().use { it.readText() })
+        val results = TextRecognizer().use { rec -> (0 until manifest.length()).map { run(rec, manifest.getJSONObject(it)) } }
+        val passed = results.count { it.getBoolean("pass") }
+        val report = JSONObject().put("summary", "$passed/${results.size} passed").put("passed", passed).put("total", results.size).put("results", JSONArray(results))
+        val dir = File(instr.context.getExternalFilesDir("e2e-parse"), "").apply { mkdirs() }
+        File(dir, "report-parse.json").writeText(report.toString(2))
+        val device = UiDevice.getInstance(instr)
+        device.executeShellCommand("mkdir -p $PARSE_ARTIFACT_DIR")
+        device.executeShellCommand("cp ${dir.absolutePath}/report-parse.json $PARSE_ARTIFACT_DIR/report-parse.json")
+        device.executeShellCommand("chmod -R a+rX $PARSE_ARTIFACT_DIR")
+        assertEquals(manifest.length(), results.size)
+    }
+}

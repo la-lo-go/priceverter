@@ -1,0 +1,75 @@
+package dev.lalogo.lensfx.parse
+
+import java.math.BigDecimal
+import java.text.Normalizer
+
+data class ParseContext(val country: String? = null, val sourceCurrency: String? = null)
+
+data class PriceCandidate(
+    val amount: BigDecimal,
+    val currency: String?,
+    val ambiguous: Boolean,
+    val raw: String,
+    val certainty: Float,
+)
+
+private const val MARK = "¥|€|\\$|£|₩|฿|₹|元|块|円|원|CNY|RMB|EUR|JPY|USD|GBP|KRW"
+private val NUM = Regex("(?<![A-Za-z0-9.,])[\\dOolIS][\\dOolIS.,]*+(?![A-Za-z])")
+private val PRE = Regex("(?<![A-Za-z])($MARK)(?![A-Za-z])\\s*$", RegexOption.IGNORE_CASE)
+private val POST = Regex("^\\s*($MARK)(?![A-Za-z])", RegexOption.IGNORE_CASE)
+private val UNIT = Regex("^\\s*(?:kg|g|mg|ml|l|cl|oz|lb)(?![A-Za-z])", RegexOption.IGNORE_CASE)
+private val SEP = Regex("[.,]")
+private val FIX = mapOf('O' to '0', 'o' to '0', 'l' to '1', 'I' to '1', 'S' to '5')
+private val WORDS = mapOf("€" to "EUR", "$" to "USD", "£" to "GBP", "₩" to "KRW", "฿" to "THB", "₹" to "INR", "元" to "CNY", "块" to "CNY", "円" to "JPY", "원" to "KRW", "RMB" to "CNY")
+private val COUNTRY_YEN = mapOf("CN" to "CNY", "JP" to "JPY")
+
+fun parsePrices(lines: List<String>, ctx: ParseContext = ParseContext()): List<PriceCandidate> =
+    lines.flatMap { parseLine(Normalizer.normalize(it, Normalizer.Form.NFKC), ctx) }
+
+private fun parseLine(line: String, ctx: ParseContext): List<PriceCandidate> {
+    val nums = NUM.findAll(line).map { it.range.first to it.value.trimEnd('.', ',') }.toList()
+    return nums.mapIndexedNotNull { i, (start, tok) ->
+        val end = start + tok.length
+        val before = line.substring(if (i == 0) 0 else nums[i - 1].let { it.first + it.second.length }, start)
+        val after = line.substring(end, nums.getOrNull(i + 1)?.first ?: line.length)
+        candidate(line, tok, before, after, ctx)
+    }
+}
+
+private fun candidate(line: String, tok: String, before: String, after: String, ctx: ParseContext): PriceCandidate? {
+    val amount = amountOf(tok, after) ?: return null
+    val pre = PRE.find(before)
+    val post = POST.find(after)
+    val raw = pre?.let { before.substring(it.range.first) + tok } ?: post?.let { tok + after.substring(0, it.range.last + 1) } ?: tok
+    val mark = (pre ?: post)?.groupValues?.get(1)?.uppercase()
+    return when {
+        mark == null -> amount.takeIf { it.scale() > 0 }?.let { PriceCandidate(it, ctx.sourceCurrency, true, raw, 0.3f) }
+        mark == "¥" -> yen(line, ctx).let { (cur, amb, cert) -> PriceCandidate(amount, cur, amb, raw, cert) }
+        else -> PriceCandidate(amount, WORDS[mark] ?: mark, false, raw, 1f)
+    }
+}
+
+private fun amountOf(tok: String, after: String) =
+    tok.takeIf { t -> t.any { it.isDigit() } && !UNIT.containsMatchIn(after) }?.let { parseAmount(it.map { c -> FIX[c] ?: c }.joinToString("")) }
+
+private fun yen(line: String, ctx: ParseContext): Triple<String?, Boolean, Float> {
+    val inferred = ctx.country?.let { COUNTRY_YEN[it.uppercase()] } ?: ctx.sourceCurrency?.uppercase()?.takeIf { it in COUNTRY_YEN.values }
+    return when {
+        line.any { it == '元' || it == '块' } -> Triple("CNY", false, 1f)
+        '円' in line -> Triple("JPY", false, 1f)
+        else -> Triple(inferred, true, if (inferred == null) 0.3f else 0.6f)
+    }
+}
+
+private fun parseAmount(s: String): BigDecimal? {
+    val parts = s.split(SEP)
+    val seps = s.filter { it == '.' || it == ',' }
+    val dec = parts.size > 1 && parts.last().length in 1..2
+    val ints = if (dec) parts.dropLast(1) else parts
+    val groupSeps = if (dec) seps.dropLast(1) else seps
+    val valid = validGroups(ints) && groupSeps.toSet().size <= 1 && !(dec && seps.last() in groupSeps)
+    return if (valid) BigDecimal(ints.joinToString("") + if (dec) "." + parts.last() else "") else null
+}
+
+private fun validGroups(ints: List<String>) =
+    ints.drop(1).all { it.length == 3 } && ints[0].length in 1..(if (ints.size > 1) 3 else 9)
