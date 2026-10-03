@@ -1,0 +1,41 @@
+# FX rates: failure list
+
+This list comes BEFORE the code. Each item has a defined result. The E2E tests use this list.
+
+Rule: `RatesRepository.load()` returns a failure only when the network, the cache, and the seed all fail.
+
+Order of sources: NETWORK, then CACHE, then SEED.
+
+| # | Failure | Result |
+|---|---|---|
+| 1 | Network is down | `fetch` throws. Use the cache, then the seed. |
+| 2 | Connection or read timeout (10 s) | Same as 1. |
+| 3 | HTTP error or status other than 200 | `fetch` throws. Frankfurter fails: try open.er-api. Both fail: same as 1. |
+| 4 | Response is not valid JSON | Reject the text. Do not write the cache. Use the cache, then the seed. |
+| 5 | JSON has a missing `rates` map | Reject. Same as 4. |
+| 6 | A rate is missing, zero, negative, NaN, or infinite, or is not a number | Reject the full response. Do not keep a part of it. |
+| 7 | Wrong base (not EUR) | Reject. |
+| 8 | `rates` map is empty | Reject. |
+| 9 | Cache file is missing | Use the seed. |
+| 10 | Cache file is corrupted or truncated | Reject (same checks as 4 to 8). Use the seed. |
+| 11 | Cache is very old (stale) | Still use it. `source` is CACHE. The UI shows the age from `ageMillis`. |
+| 12 | Seed is missing from the assets (`seed()` returns null) | If network and cache failed too: `load()` returns a failure. |
+| 13 | Seed is corrupted | Same as 12. |
+| 14 | Unknown currency in `convert` | Return null. Never throw. |
+| 15 | Same currency in `convert` | Return the amount without change. |
+| 16 | Two `load()` calls at the same time | A mutex serializes them. The cache file has one writer at a time. |
+| 17 | Process stops while the cache is written | Write to a temp file, then atomic rename. The old cache stays valid. A leftover temp file is overwritten at the next write. |
+| 18 | Device clock goes backwards (`now` < `fetchedAtMillis`) | `ageMillis` never returns a negative value. It returns 0. |
+| 19 | Cache write fails (disk full, no permission) | Ignore the error. Return the network rates anyway. |
+| 20 | Amount is NaN or infinite in `convert` | The result follows the IEEE rules. The caller must not pass such values. |
+
+## E2E coverage
+
+| Scenario | Failures covered |
+|---|---|
+| Airplane mode, no cache | 1, 9, seed path |
+| Airplane mode, with cache | 1, 11 |
+| Injected `fetch` returns bad text | 4 to 8 |
+| Injected corrupted cache file | 10 |
+| Injected `seed` returns null and no cache | 12 |
+| Injected clock before `fetchedAtMillis` | 18 |

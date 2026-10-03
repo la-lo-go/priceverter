@@ -7,6 +7,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import dev.lalogo.lensfx.tracking.Box
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -14,6 +15,9 @@ import kotlin.coroutines.resumeWithException
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
     addOnSuccessListener { c.resume(it) }.addOnFailureListener { c.resumeWithException(it) }
 }
+
+/** One recognized text line with its box (frame pixels) and ML Kit confidence (null when unknown). */
+data class OcrLine(val text: String, val box: Box, val confidence: Float?)
 
 /** Bundled ML Kit recognizers (Latin, Chinese, Japanese). Works offline. Call `close()` when done. */
 class TextRecognizer : AutoCloseable {
@@ -23,11 +27,16 @@ class TextRecognizer : AutoCloseable {
         TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()),
     )
 
-    /** One string per text line, merged over all scripts, without duplicates. */
-    suspend fun recognizeLines(bitmap: Bitmap): List<String> {
+    /** One line per text line with box and confidence, merged over all scripts, without duplicate texts. Lines without a box are dropped. */
+    suspend fun recognizeDetections(bitmap: Bitmap): List<OcrLine> {
         val image = InputImage.fromBitmap(bitmap, 0)
-        return recognizers.flatMap { r -> r.process(image).await().textBlocks.flatMap { b -> b.lines.map { it.text } } }.distinct()
+        return recognizers.flatMap { r -> r.process(image).await().textBlocks.flatMap { b -> b.lines } }
+            .mapNotNull { l -> l.boundingBox?.let { OcrLine(l.text, Box(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()), l.confidence.takeIf { c -> c > 0f }) } }
+            .distinctBy { it.text }
     }
+
+    /** One string per text line, merged over all scripts, without duplicates. */
+    suspend fun recognizeLines(bitmap: Bitmap): List<String> = recognizeDetections(bitmap).map { it.text }
 
     override fun close() = recognizers.forEach { it.close() }
 }

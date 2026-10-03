@@ -35,5 +35,7 @@ $out = Join-Path $root ("e2e-artifacts\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-parse/. $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e-fx/. $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e-scan/. $out | Out-Null
 Write-Host "Artifacts: $out"
 exit $code

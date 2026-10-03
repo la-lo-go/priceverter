@@ -1,3 +1,5 @@
+import java.net.URL
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -80,12 +82,19 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.mlkit.text.latin)
     implementation(libs.mlkit.text.chinese)
     implementation(libs.mlkit.text.japanese)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.coroutines.core)
     debugImplementation(libs.compose.ui.tooling)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)
@@ -107,3 +116,30 @@ tasks.register<JavaExec>("detektComplexity") {
         "--report", "txt:${layout.buildDirectory.get()}/reports/detekt/complexity.txt",
     )
 }
+
+// Rates seed: written at build time into a generated assets dir. Offline build uses the fallback seed.
+val ratesSeedDir = layout.buildDirectory.dir("generated/ratesSeed/assets")
+
+val generateRatesSeed = tasks.register("generateRatesSeed") {
+    val out = ratesSeedDir.get().asFile.resolve("rates-seed.json")
+    outputs.file(out)
+    outputs.upToDateWhen { false }
+    doLast {
+        val now = System.currentTimeMillis()
+        val fallback = """{"base":"EUR","date":"2026-01-01","fetchedAtMillis":1767225600000,"rates":{"EUR":1.0,"USD":1.17,"CNY":8.2,"JPY":183.0,"GBP":0.87,"CHF":0.93,"KRW":1700.0,"HKD":9.1,"TWD":36.5,"THB":37.5,"INR":105.0,"MXN":21.0,"CAD":1.6,"AUD":1.75,"SGD":1.5,"TRY":50.0,"BRL":6.3}}"""
+        val live = runCatching {
+            val c = URL("https://api.frankfurter.dev/v1/latest?base=EUR").openConnection()
+            c.connectTimeout = 10_000
+            c.readTimeout = 10_000
+            val text = c.getInputStream().bufferedReader().use { it.readText() }
+            val date = Regex(""""date"\s*:\s*"([^"]+)"""").find(text)!!.groupValues[1]
+            val rates = Regex(""""rates"\s*:\s*\{([^}]*)\}""").find(text)!!.groupValues[1].trim()
+            """{"base":"EUR","date":"$date","fetchedAtMillis":$now,"rates":{"EUR":1.0,${rates}}}"""
+        }.getOrNull()
+        out.parentFile.mkdirs()
+        out.writeText(live ?: fallback)
+    }
+}
+
+android.sourceSets.getByName("main").assets.srcDir(ratesSeedDir.get().asFile)
+tasks.named("preBuild") { dependsOn(generateRatesSeed) }
