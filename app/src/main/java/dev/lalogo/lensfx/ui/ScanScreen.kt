@@ -4,7 +4,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +57,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.lalogo.lensfx.LensFxApp
 import dev.lalogo.lensfx.R
+import android.graphics.Bitmap
 import dev.lalogo.lensfx.camera.CameraPreview
+import dev.lalogo.lensfx.camera.rememberCameraSession
+import dev.lalogo.lensfx.pipeline.ScanState
 import dev.lalogo.lensfx.camera.FrameSource
 import dev.lalogo.lensfx.pipeline.ScanItem
 import dev.lalogo.lensfx.pipeline.ScanViewModel
@@ -101,15 +108,18 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf(false) }
+    val session = if (frames == null) rememberCameraSession(vm::submit, vm::reportError) else null
     if (frames != null) LaunchedEffect(frames) { vm.startStatic(frames) }
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = Color.Black) {
         Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
-            if (frames == null) CameraPreview(Modifier.fillMaxSize(), vm::submit, vm::reportError)
-            state.frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            Chips(state.items, state.frameWidth, state.frameHeight, settings.homeCurrency) { id ->
-                if (state.items.firstOrNull { it.price.id == id }?.price?.candidate?.currency == null) choosing = true else vm.tap(id)
-            }
-            Panel(state.items, state.error, state.frozen, vm::resume, Modifier.align(Alignment.BottomCenter))
+            if (session != null) CameraPreview(Modifier.fillMaxSize(), session)
+            if (state.still != null) Box(Modifier.fillMaxSize().background(Color.Black))
+            (state.still ?: state.frame)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            Chips(state.items, state.frameWidth, state.frameHeight, settings.homeCurrency, state.selectedId, if (state.still == null) null else { id: Int ->
+                if (state.items.firstOrNull { it.price.id == id }?.price?.candidate?.currency == null) choosing = true
+                vm.select(id)
+            })
+            BottomBar(state, vm, session?.let { s -> { s.capture() } }, Modifier.align(Alignment.BottomCenter))
             val settingsLabel = stringResource(R.string.settings_title)
             Box(
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp).sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).clip(CircleShape)
@@ -128,17 +138,18 @@ fun ScanScreen(frames: FrameSource? = null, onSettings: () -> Unit = {}) {
 
 /** The chip sits above the price box. It goes below only when there is no room at the top. It stays inside the screen. */
 @Composable
-private fun Chips(items: List<ScanItem>, fw: Int, fh: Int, home: String, onTap: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Chips(items: List<ScanItem>, fw: Int, fh: Int, home: String, selectedId: Int?, onTap: ((Int) -> Unit)?) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val w = constraints.maxWidth
     val h = constraints.maxHeight
     val scale = if (fw > 0 && fh > 0) minOf(w / fw.toFloat(), h / fh.toFloat()) else 0f
     val dx = (w - fw * scale) / 2
     val dy = (h - fh * scale) / 2
-    items.sortedBy { it.price.locked }.forEach { i ->
+    items.sortedBy { it.price.id == selectedId }.forEach { i ->
+        val selected = i.price.id == selectedId && onTap != null
         val speech = i.speech(home)
-        val lockState = stringResource(if (i.price.locked) R.string.state_locked else R.string.state_unlocked)
-        val label = stringResource(if (i.price.candidate.currency == null) R.string.chip_choose else if (i.price.locked) R.string.chip_unlock else R.string.chip_lock)
-        val container = if (i.price.locked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+        val selectState = stringResource(if (selected) R.string.state_selected else R.string.state_unselected)
+        val label = stringResource(if (i.price.candidate.currency == null) R.string.chip_choose else R.string.chip_select)
+        val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
         Surface(
             Modifier.layout { m, c ->
                 val p = m.measure(c)
@@ -147,11 +158,11 @@ private fun Chips(items: List<ScanItem>, fw: Int, fh: Int, home: String, onTap: 
                 val x = (dx + i.price.box.left * scale).roundToInt().coerceIn(0, maxOf(0, w - p.width))
                 layout(p.width, p.height) { p.place(x, y) }
             }.testTag("chip_${i.price.id}")
-                .semantics(mergeDescendants = true) { contentDescription = speech; stateDescription = lockState }
-                .clickable(onClickLabel = label) { onTap(i.price.id) },
+                .semantics(mergeDescendants = true) { contentDescription = speech; if (onTap != null) stateDescription = selectState }
+                .let { m -> if (onTap == null) m else m.clickable(onClickLabel = label) { onTap(i.price.id) } },
             shape = RoundedCornerShape(16.dp),
             color = container.copy(alpha = if (i.price.level == Level.LOW) CHIP_ALPHA_LOW else CHIP_ALPHA),
-            contentColor = if (i.price.locked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
         ) {
             Box(Modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                 Text(i.label(home), style = MaterialTheme.typography.titleMedium)
@@ -160,23 +171,34 @@ private fun Chips(items: List<ScanItem>, fw: Int, fh: Int, home: String, onTap: 
     }
 }
 
-/** One line: the raw read and the detected currency. Resume shows only while the frame is frozen. */
+/** Live: only the shutter (and an error text). Still: the raw read of the selected chip and Retake. */
 @Composable
-private fun Panel(items: List<ScanItem>, error: String?, frozen: Boolean, onResume: () -> Unit, modifier: Modifier) {
-    val shown = items.firstOrNull { it.price.locked } ?: items.maxByOrNull { it.price.confidence }
+private fun BottomBar(state: ScanState, vm: ScanViewModel, capture: (suspend () -> Bitmap)?, modifier: Modifier) {
+    if (state.still == null) Column(modifier.fillMaxWidth().safeDrawingPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        state.error?.let { Text(stringResource(R.string.panel_error, it), Modifier.padding(8.dp).testTag("panel_error"), color = Color.White) }
+        val label = stringResource(R.string.action_take_photo)
+        Box(
+            Modifier.size(80.dp).border(4.dp, Color.White, CircleShape).padding(8.dp).clip(CircleShape).background(Color.White)
+                .clickable(enabled = !state.capturing, role = Role.Button) { vm.shutter(capture) }.testTag("shutter").semantics { contentDescription = label },
+        )
+    } else Panel(state, vm::retake, modifier)
+}
+
+@Composable
+private fun Panel(state: ScanState, onRetake: () -> Unit, modifier: Modifier) {
+    val shown = state.items.firstOrNull { it.price.id == state.selectedId }
     val unclear = stringResource(R.string.currency_unclear)
-    val frozenState = stringResource(R.string.state_frozen)
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
             Modifier.fillMaxWidth().safeDrawingPadding().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val text = error?.let { stringResource(R.string.panel_error, it) }
+            val text = state.error?.let { stringResource(R.string.panel_error, it) }
                 ?: shown?.let { stringResource(R.string.panel_read, it.price.candidate.raw, it.price.candidate.currency ?: unclear) }
-                ?: stringResource(R.string.scan_placeholder)
+                ?: stringResource(if (state.capturing) R.string.scan_reading else R.string.scan_no_price)
             Text(text, Modifier.weight(1f).testTag("panel_raw"), style = MaterialTheme.typography.titleLarge)
-            if (frozen) Button(onResume, Modifier.testTag("resume").semantics { stateDescription = frozenState }) { Text(stringResource(R.string.action_resume)) }
+            Button(onRetake, Modifier.testTag("retake")) { Text(stringResource(R.string.action_retake)) }
         }
     }
 }

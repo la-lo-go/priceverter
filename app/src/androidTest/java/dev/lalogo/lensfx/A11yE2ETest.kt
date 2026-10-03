@@ -64,7 +64,7 @@ class A11yE2ETest {
         val violations = JSONArray()
         val screenRect = Rect(0, 0, device.displayWidth, device.displayHeight)
         val list = JSONArray()
-        nodes.filter { it.isClickable || id(it)?.startsWith("panel_") == true }.forEach { n ->
+        nodes.filter { it.isClickable || id(it)?.let { i -> i.startsWith("panel_") || i.startsWith("chip_") } == true }.forEach { n ->
             val b = Rect().also(n::getBoundsInScreen)
             val o = JSONObject().put("id", id(n) ?: "?").put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
                 .put("state", n.stateDescription?.toString() ?: "").put("live", n.liveRegion).put("clickable", n.isClickable)
@@ -104,9 +104,11 @@ class A11yE2ETest {
             val chip = device.wait(Until.findObject(By.res(java.util.regex.Pattern.compile("chip_[0-9]+"))), 30_000L)
             Thread.sleep(2_500L)
             val screens = JSONArray().put(capture(name, "scan"))
-            chip?.click()
-            Thread.sleep(500L)
-                        screens.put(capture(name, "scan_locked_frozen"))
+            device.findObject(By.res("shutter"))?.click()
+            device.wait(Until.findObject(By.res("retake")), 15_000L)
+            device.wait(Until.findObject(By.res(java.util.regex.Pattern.compile("chip_[0-9]+"))), 30_000L)
+            Thread.sleep(1_500L)
+            screens.put(capture(name, "scan_still"))
             device.findObject(By.res("settings_button"))?.click()
             device.wait(Until.findObject(By.res("setting_home")), 5_000L)
             screens.put(capture(name, "settings"))
