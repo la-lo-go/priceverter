@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -51,12 +53,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lalogo.lensfx.LensFxApp
 import dev.lalogo.lensfx.R
+import dev.lalogo.lensfx.data.PhotoRead
+import dev.lalogo.lensfx.data.Rounding
+import dev.lalogo.lensfx.data.Sensitivity
 import dev.lalogo.lensfx.data.Settings
 import dev.lalogo.lensfx.data.ThemeMode
 import dev.lalogo.lensfx.fx.Rates
@@ -64,12 +70,37 @@ import dev.lalogo.lensfx.fx.RatesSource
 import dev.lalogo.lensfx.fx.ageMillis
 import dev.lalogo.lensfx.parse.currencyOfCountry
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
 
 private const val HOME = "home"
 private const val SOURCE = "source"
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
 private const val DAY = 24 * HOUR
+
+private val SENSITIVITY_LABELS = mapOf(Sensitivity.LOW to R.string.sensitivity_low, Sensitivity.MEDIUM to R.string.sensitivity_medium, Sensitivity.HIGH to R.string.sensitivity_high)
+
+private val ROUNDING_LABELS = mapOf(Rounding.NEVER to R.string.rounding_never, Rounding.FROM_100 to R.string.rounding_from_100, Rounding.ALWAYS to R.string.rounding_always)
+private val PHOTO_READ_LABELS = mapOf(PhotoRead.FAST to R.string.photo_read_fast, PhotoRead.DETAILED to R.string.photo_read_detailed)
+
+/** A titled choice as one connected toggle group (E7-4): rounding, photo reading (C10-5, R34). */
+@Composable
+private fun <T : Enum<T>> Choice(title: Int, options: List<T>, value: T, labels: Map<T, Int>, tag: String, onSelect: (T) -> Unit) {
+    val word = stringResource(title)
+    Text(word, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp), style = MaterialTheme.typography.bodyLarge)
+    ToggleGroup(options, value, onSelect, { "${tag}_${it.name}" }, { "$word: ${stringResource(labels.getValue(it))}" }, surfaceToggleColors(), Modifier.fillMaxWidth().padding(12.dp), weighted = true) {
+        Text(stringResource(labels.getValue(it)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+    }
+}
+
+/** Low, Medium, High as one connected toggle group (E7-4). Used in Settings and on the photo panel (Q7-1). */
+@Composable
+internal fun SensitivityGroup(value: Sensitivity, modifier: Modifier, onSelect: (Sensitivity) -> Unit) {
+    val word = stringResource(R.string.settings_sensitivity)
+    ToggleGroup(Sensitivity.entries, value, onSelect, { "sensitivity_${it.name}" }, { "$word: ${stringResource(SENSITIVITY_LABELS.getValue(it))}" }, surfaceToggleColors(), modifier, weighted = true) {
+        Text(stringResource(SENSITIVITY_LABELS.getValue(it)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+    }
+}
 
 private val THEME_LABELS = mapOf(ThemeMode.SYSTEM to R.string.theme_system, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark)
 
@@ -107,10 +138,11 @@ private fun ratesStatus(rates: Rates?, forceOffline: Boolean): String {
 
 /** The source in use, and why when the user did not choose it: the location, or nothing known yet (PICKER-FAILURES A1, A2). */
 @Composable
-private fun sourceText(settings: Settings, source: String, country: String?): String {
-    val label = currencyLabel(source)
+private fun sourceText(settings: Settings, source: String?, country: String?): String {
+    val label = source?.let(::currencyLabel) ?: return stringResource(R.string.source_not_set)
     if (settings.sourceCurrency != null) return label
-    val place = country?.let { runCatching { java.util.Locale.Builder().setRegion(it).build().displayCountry }.getOrNull() }
+    // "from your location" only when the location gave it; the USD or EUR default says to choose (M8-6).
+    val place = country?.takeIf { currencyOfCountry(it) == source }?.let { runCatching { java.util.Locale.Builder().setRegion(it).build().displayCountry }.getOrNull() }
     return place?.let { "$label · ${stringResource(R.string.source_from_location, it)}" } ?: "$label · ${stringResource(R.string.source_not_set)}"
 }
 
@@ -125,6 +157,7 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
+    var editingMin by rememberSaveable { mutableStateOf(false) }
     val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?" }
     BackHandler(onBack = onBack)
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
@@ -153,7 +186,26 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
                         )
                         Text(ratesStatus(rates, settings.forceOffline), Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("rates_status"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    SettingsGroup(R.string.group_detection, R.string.settings_sensitivity_hint) {
+                        Text(stringResource(R.string.settings_sensitivity), Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp), style = MaterialTheme.typography.bodyLarge)
+                        SensitivityGroup(settings.sensitivity, Modifier.fillMaxWidth().padding(12.dp)) { value -> scope.launch { repo.setSensitivity(value) } }
+                        ListItem(
+                            { Text(stringResource(R.string.settings_min_amount)) },
+                            Modifier.clickable(role = Role.Button) { editingMin = true }.testTag("setting_min_amount"),
+                            supportingContent = { Text(settings.minAmount?.toPlainString() ?: stringResource(R.string.settings_min_none)) },
+                            colors = rowColors,
+                        )
+                        Choice(R.string.settings_rounding, Rounding.entries, settings.rounding, ROUNDING_LABELS, "rounding") { scope.launch { repo.setRounding(it) } }
+                        Choice(R.string.settings_photo_read, PhotoRead.entries, settings.photoRead, PHOTO_READ_LABELS, "photo_read") { scope.launch { repo.setPhotoRead(it) } }
+                    }
                     SettingsGroup(R.string.group_appearance) {
+                        ListItem(
+                            { Text(stringResource(R.string.settings_dot_read)) },
+                            Modifier.toggleable(settings.dotRead, role = Role.Switch) { on -> scope.launch { repo.setDotRead(on) } }.testTag("switch_dot_read"),
+                            supportingContent = { Text(stringResource(R.string.settings_dot_read_hint)) },
+                            trailingContent = { Switch(settings.dotRead, null) },
+                            colors = rowColors,
+                        )
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(12.dp)) {
                             ThemeMode.entries.forEachIndexed { i, mode ->
                                 SegmentedButton(settings.theme == mode, { scope.launch { repo.setTheme(mode) } }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size), Modifier.testTag("theme_${mode.name}")) {
@@ -171,20 +223,53 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
         }
     }
     if (showPrivacy) PrivacyDialog { showPrivacy = false }
+    if (editingMin) MinAmountDialog(settings.minAmount, { value -> editingMin = false; scope.launch { repo.setMinAmount(value) } }) { editingMin = false }
     picking?.let { which ->
         val source = container.sourceOf(settings)
         val current = if (which == HOME) settings.homeCurrency else source
         CurrencyPicker(
+            title = stringResource(if (which == HOME) R.string.settings_home else R.string.picker_title_source),
             selected = current,
-            options = ((rates?.rates?.keys ?: emptySet()) + current).sorted(),
-            suggested = listOfNotNull(currencyOfCountry(container.country), settings.homeCurrency, source),
+            options = ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted(),
+            suggested = listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source),
+            home = settings.homeCurrency,
+            location = currencyOfCountry(container.country),
+            disabled = if (which == HOME) source else settings.homeCurrency,
             onSelect = { code ->
                 picking = null
                 scope.launch { if (which == SOURCE) repo.setSource(code) else repo.setHome(code) }
             },
             onDismiss = { picking = null },
+            autoSelected = settings.sourceCurrency == null,
+            onAuto = if (which == HOME) null else ({ picking = null; scope.launch { repo.setSource(null) } }),
+            recent = settings.recent,
         )
     }
+}
+
+/** Minimum price (docs/SETTINGS-FAILURES.md D5-1, D5-2). A comma is a decimal point. Empty clears. A negative or wrong value cannot be saved. */
+@Composable
+private fun MinAmountDialog(current: BigDecimal?, onSave: (BigDecimal?) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current?.toPlainString().orEmpty()) }
+    val value = text.trim().replace(',', '.').toBigDecimalOrNull()
+    val valid = text.isBlank() || (value != null && value.signum() >= 0)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton({ onSave(value) }, Modifier.testTag("min_save"), enabled = valid) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        title = { Text(stringResource(R.string.settings_min_amount)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.settings_min_hint))
+                OutlinedTextField(
+                    text, { text = it }, Modifier.testTag("min_field"),
+                    label = { Text(stringResource(R.string.min_amount_field)) }, singleLine = true, isError = !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+        },
+        shape = MaterialTheme.shapes.large,
+    )
 }
 
 @Composable

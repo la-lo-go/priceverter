@@ -42,7 +42,11 @@ class SettingsE2ETest {
 
     private fun <T> retry(block: () -> T): T? = runCatching(block).recoverCatching { block() }.getOrNull()
 
-    private fun click(tag: String) = find(tag)!!.click()
+    /** Scrolls the settings list until [tag] shows, then taps it. */
+    private fun click(tag: String) = (find(tag, 3_000L) ?: run { device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20); find(tag) })!!.click()
+
+    /** Types into the focused field with the shell, so it works with any keyboard. */
+    private fun type(text: String) { device.executeShellCommand("input text $text"); Thread.sleep(800L) }
 
     @Test
     fun settings_flow() {
@@ -54,7 +58,8 @@ class SettingsE2ETest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         val defaultHome = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrDefault("EUR")
-        val target = if (defaultHome == "USD") "GBP" else "USD"
+        // USD (or EUR) is the default price currency, so it is disabled in the home sheet (M8-6, E7-1). JPY is never the default.
+        val target = if (defaultHome == "JPY") "GBP" else "JPY"
         val targetName = Currency.getInstance(target).displayName
         var before: String? = null
         step("first_run_chip") { before = chipDesc(); shot("00_first_run"); (before != null) to before }
@@ -62,9 +67,10 @@ class SettingsE2ETest {
             click("settings_button")
             click("setting_home")
             // The picker is a separate window. It does not export test tags, so find its views by class and text.
-            device.wait(Until.findObject(By.clazz("android.widget.EditText")), 8_000L)!!.text = target
+            device.wait(Until.findObject(By.clazz("android.widget.EditText")), 8_000L)!!.click()
+            type(target)
             shot("01_picker")
-            device.wait(Until.findObject(By.text(Pattern.compile("^$target .*"))), 8_000L)!!.click()
+            device.wait(Until.findObject(By.res("currency_$target")), 8_000L)!!.click()
             find("setting_home")
             shot("02_settings_after_pick")
             click("settings_back")
@@ -98,12 +104,36 @@ class SettingsE2ETest {
             retry { click("settings_back") }
             (bounds != null && bounds.height() <= bounds.width()) to "Auto segment bounds at font 2.0: $bounds; see 05, 06 and 07 screenshots"
         }
+        step("detection_min_and_sensitivity") {
+            click("settings_button")
+            click("sensitivity_LOW")
+            click("setting_min_amount")
+            // The dialog is a separate window: find its views by class and text.
+            device.wait(Until.findObject(By.clazz("android.widget.EditText")), 8_000L)!!.click()
+            type("1000")
+            device.findObject(By.text("Save"))!!.click()
+            val shown = find("setting_min_amount")?.children?.mapNotNull { it.text }?.joinToString(" | ")
+            shot("08_settings_detection")
+            click("settings_back")
+            // 128 is under 1000, so no chip shows.
+            val hidden = !device.wait(Until.hasObject(By.res(CHIP)), 8_000L)
+            shot("09_scan_min_1000")
+            click("settings_button")
+            click("setting_min_amount")
+            device.wait(Until.findObject(By.clazz("android.widget.EditText")), 8_000L)!!.clear()
+            device.findObject(By.text("Save"))!!.click()
+            click("settings_back")
+            // Low sensitivity keeps a clear price (128 元, quality 0.8).
+            val back = chipDesc()
+            shot("10_scan_min_cleared_low")
+            (hidden && back != null) to JSONObject().put("minRow", shown ?: JSONObject.NULL).put("hiddenUnderMin", hidden).put("chipAfterClear", back ?: JSONObject.NULL)
+        }
         val report = JSONObject().put("summary", "${steps.count { it.optBoolean("matches") }}/${steps.size} steps matched").put("steps", JSONArray(steps))
         File(dir, "report-settings.json").writeText(report.toString(2))
         device.executeShellCommand("rm -rf $SET_ARTIFACT_DIR")
         device.executeShellCommand("mkdir -p $SET_ARTIFACT_DIR")
         dir.listFiles()!!.forEach { device.executeShellCommand("cp ${it.absolutePath} $SET_ARTIFACT_DIR/${it.name}") }
         device.executeShellCommand("chmod -R a+rX $SET_ARTIFACT_DIR")
-        assertEquals(4, steps.size)
+        assertEquals(5, steps.size)
     }
 }

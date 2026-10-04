@@ -1,12 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icon (Android 13+): one ink, the system tints it. -->
+<!-- Themed icon (Android 13+): one ink, the system tints it. The same "≈" as the foreground (docs/UI-REFERENCE.md I9-4). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M33,43V37Q33,33 37,33H43 M65,33H71Q75,33 75,37V43 M75,65V71Q75,75 71,75H65 M43,75H37Q33,75 33,71V65" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6"
-        android:pathData="M54,54m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M45.5,50H62 M58,46L62,50L58,54 M62.5,58H46 M50,54L46,58L50,62" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M39.5,47.5C44.25,42.5 49.25,42.5 54,47.5S63.75,52.5 68.5,47.5M39.5,60.5C44.25,55.5 49.25,55.5 54,60.5S63.75,65.5 68.5,60.5" />
 </vector>

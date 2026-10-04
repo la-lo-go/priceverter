@@ -86,3 +86,16 @@ No code is copied. This is a read-only study.
 8. Write a short `privacy_policy.txt`: no accounts, no analytics, one permission (camera), works offline. Save day and night E2E screenshots of scan and settings as the store and test artifact.
 
 Each item needs a failure list first (see CLAUDE.md rule on isolated systems). Add new failure cases to `docs/SETTINGS-FAILURES.md`.
+
+## App icon (field feedback 9)
+
+This list comes before the drawing. The icon is flat, in two colors, like the work of José María Cruz Novillo: the `≈` sign that the app writes before a converted price, in gold on black. There is no circle.
+
+| # | Failure | Rule |
+|---|---|---|
+| I9-1 | Gradients, a shadow, a rim and corner marks make the icon busy and dated. | Two colors only: gold #FFC20E on black #121212. No gradient, no shadow, no outline. Two shapes: the field and the two waves. |
+| I9-2 | The launcher mask cuts the symbol (circle, squircle, teardrop). The symbol looks small next to other apps. | The waves are 36 dp wide, well inside the 66 dp safe zone. A larger sign looks too big on the phone. |
+| I9-3 | At 48 dp the waves blur into one line. | Each wave is 7 dp thick, and the gap between the two waves is 6 dp. |
+| I9-4 | The themed icon (Android 13+) has one ink. | The monochrome layer is the two waves only, the same as the foreground. |
+
+Preview: `docs/app-icon-preview.png` (circle and squircle masks, themed icon, 48 dp).

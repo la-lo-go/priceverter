@@ -58,6 +58,7 @@ class PermissionE2ETest {
     private fun intent() = Intent(Intent.ACTION_MAIN)
         .setClassName(PKG, "$PKG.MainActivity")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        .putExtra("show_intro", false)
 
     private fun resume() {
         instr.context.startActivity(intent())
@@ -141,7 +142,7 @@ class PermissionE2ETest {
         sh("pm grant $PKG android.permission.CAMERA")
         // pm grant keeps the process. Bring the same task back to the front.
         resume()
-        assertNotNull("scan screen not shown", text("Camera ready"))
+        assertNotNull("scan screen not shown", device.wait(Until.findObject(By.res("shutter")), WAIT))
         shot("item4_scan_after_grant")
     }
 
@@ -149,14 +150,14 @@ class PermissionE2ETest {
     fun item5_revoke_in_background_then_resume_shows_permission() {
         sh("pm grant $PKG android.permission.CAMERA")
         launch()
-        assertNotNull(text("Camera ready"))
+        assertNotNull(device.wait(Until.findObject(By.res("shutter")), WAIT))
         shot("item5_scan_before_revoke")
         device.pressHome()
         sh("pm revoke $PKG android.permission.CAMERA")
         waitAppDead()
         resume()
         assertNotNull("permission screen not shown", text("Allow camera"))
-        assertNull(device.findObject(By.text("Camera ready")))
+        assertNull(device.findObject(By.res("shutter")))
         shot("item5_permission_after_revoke")
     }
 }

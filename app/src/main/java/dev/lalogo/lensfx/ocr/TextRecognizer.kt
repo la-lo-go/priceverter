@@ -54,6 +54,11 @@ fun OcrLine.boxOf(raw: String): Box {
     return parts.reduceOrNull(::union) ?: box.sliceX(start, end, line.length)
 }
 
+private fun Box.back(k: Float, x: Float, y: Float) = Box(left / k + x, top / k + y, right / k + x, bottom / k + y)
+
+/** A line read on a crop at ([x], [y]) scaled by [k], moved back to photo pixels (docs/SCAN-FAILURES.md P5-5). */
+fun OcrLine.fromCrop(k: Float, x: Float, y: Float) = copy(box = box.back(k, x, y), elements = elements.map { it.copy(box = it.box.back(k, x, y)) })
+
 /** Bundled ML Kit recognizers (Latin, Chinese, Japanese). Works offline. Call `close()` when done. */
 class TextRecognizer : AutoCloseable {
     private val recognizers = listOf(
@@ -63,9 +68,10 @@ class TextRecognizer : AutoCloseable {
     )
 
     /** One line per text line with box and confidence, from all scripts in parallel. Lines without a box are dropped. The same text at two places stays two lines; the caller removes reads of one place (dedupeOverlapping). */
-    suspend fun recognizeDetections(bitmap: Bitmap): List<OcrLine> = coroutineScope {
+    /** [latinOnly] uses only the Latin model: it is several times faster, for the photo tiles (docs/REAL-IMAGES.md R14). */
+    suspend fun recognizeDetections(bitmap: Bitmap, latinOnly: Boolean = false): List<OcrLine> = coroutineScope {
         val image = InputImage.fromBitmap(bitmap, 0)
-        recognizers.map { r -> async { r.process(image).await().textBlocks.flatMap { b -> b.lines } } }.awaitAll().flatten()
+        (if (latinOnly) recognizers.take(1) else recognizers).map { r -> async { r.process(image).await().textBlocks.flatMap { b -> b.lines } } }.awaitAll().flatten()
             .mapNotNull { l -> l.boundingBox?.let { OcrLine(l.text, it.box(), l.confidence.takeIf { c -> c > 0f }, l.elements.mapNotNull { e -> e.boundingBox?.let { b -> OcrElement(e.text, b.box()) } }) } }
     }
 

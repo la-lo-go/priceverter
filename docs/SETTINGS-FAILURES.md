@@ -44,3 +44,26 @@ This list comes before the redesign code. Each item maps to `SettingsScreen`, `C
 | 29 | Force offline is on, or the rates come from the built-in seed. | The row adds `offline` or `built-in rates` after the age. Fresh network or cache rates add no source text. |
 
 E2E verification for the redesign: `SettingsE2ETest` reads the `rates_status` row (not the scan panel) after force offline is on. It saves screenshots of settings in light, dark and font scale 2.0, and checks that the `Auto` theme segment is not taller than wide.
+
+## Detection (field feedback 5)
+
+This list comes before the code. Two new settings: the sensitivity (one control: Low, Medium, High) and the minimum price.
+
+| # | Failure | Rule |
+|---|---|---|
+| D5-1 | Small numbers (1, 2, 5) show as prices. | The user sets a minimum price. A read with an amount under the minimum is dropped before the tracker. The amount is the amount on the tag, in the source currency. |
+| D5-2 | The minimum text is empty, not a number, negative, or uses a comma. | A comma is read as a decimal point. Empty, not a number, or zero clears the minimum. A negative value is not accepted (the field is not saved). |
+| D5-3 | The minimum is set and the user marks an area on the photo. | The minimum does not apply to the marked area (SCAN-FAILURES P5-16). |
+| D5-4 | The user wants fewer false prices, or more prices. | One control sets two values. Low: 3 stable frames, read quality 0.45 or more. Medium (default): 2 stable frames, quality 0.2 or more. High: 1 stable frame, any quality. The read quality is the OCR confidence (0.8 when unknown) times the parser certainty. |
+| D5-5 | A locked price falls under the sensitivity. | A locked price always shows. |
+| D5-6 | The photo uses the same sensitivity as live and shows no price. | The photo uses the quality of the next higher sensitivity. The photo has no stable frame count. |
+| D5-7 | A stored sensitivity name is not known (old or broken data). | It reads as Medium. |
+| D5-8 | A stored minimum is not a number. | It reads as no minimum. |
+
+## Rounding and photo reading (field feedback 10)
+
+| # | Failure | Rule |
+|---|---|---|
+| S10-1 | A stored rounding or photo reading name is not known. | It reads as the default (From 100, Detailed). |
+| S10-2 | The user changes the rounding while a photo shows. | The prices on the photo are made again with the new rounding. The photo is not read again. |
+| S10-3 | The user changes the photo reading while a photo shows. | It applies to the next photo. |

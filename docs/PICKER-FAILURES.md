@@ -39,3 +39,14 @@ This list comes before the code.
 | A4 | The user searches by country name ("Japón", "Vietnam"). | The search also matches the country name of the code (first two letters), in the device language. |
 | A5 | A code with no country (XAU, XDR, XOF) has no flag. | Show no flag. EUR shows the EU flag. |
 | A6 | A long list makes the common currencies hard to find. | A "Suggested" group comes first when the search is empty: location currency, home currency, current choice. |
+
+## Home row (field feedback 5)
+
+This list comes before the code.
+
+| # | Failure | Rule |
+|---|---|---|
+| H5-1 | The picker has no "Auto" row. The user does not see which row is the home currency set in Settings. | The home currency is the first suggested row, with the word "Home" in its text. It is the same code as in Settings. |
+| H5-2 | The user picks the home currency as the source. | It is accepted. The price and the conversion are the same value. |
+| H5-3 | The search is not empty. | The suggested rows hide. The home row in the full list keeps the word "Home". |
+| H5-4 | The user does not see which row is the location currency. | The location row says "Location". A row that is home and location says "Home". |

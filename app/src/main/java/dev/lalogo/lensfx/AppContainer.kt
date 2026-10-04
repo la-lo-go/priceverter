@@ -55,7 +55,8 @@ class AppContainer(context: Context) {
     fun clearNotice() { _notice.value = null }
 
     /** The source currency the app uses: the chosen one, else the location currency, else the home currency (PICKER-FAILURES A1, A2). Never "Auto". */
-    fun sourceOf(s: Settings): String = s.sourceCurrency ?: currencyOfCountry(country) ?: s.homeCurrency
+    /** The source in use: the chosen one, else the location currency, else USD (EUR when home is USD). Never home (docs/SCAN-FAILURES.md M8-6). */
+    fun sourceOf(s: Settings): String = (s.sourceCurrency ?: currencyOfCountry(country))?.takeIf { it != s.homeCurrency } ?: if (s.homeCurrency == "USD") "EUR" else "USD"
 
     /** App comes to the front: load the rates again (the 12-hour rule stops extra calls, FX-FAILURES 26) and follow the network country (A3). */
     fun onAppStart() {

@@ -199,3 +199,165 @@ This list comes before the code.
 | G-R3 | The camera frame and the still hold more than the screen shows (the preview crops the sides). The OCR reads prices that the user cannot see, and the panel can show one of them. | Crop the frame and the still to the aspect of the preview, at the center, like FILL_CENTER. The image then shows with Fit and fills the screen. |
 | G-R4 | The light shows "on" after the app goes to the background, but the camera turned it off. | The light goes off when the screen stops. |
 | G-R5 | The SIM country is the home country when the user travels (roaming). | Use the country of the mobile network first, then the SIM country. Read it each time. |
+
+## Photo tools (field feedback 5)
+
+This list comes before the code. The user can zoom the photo, tap a point, or draw a line around an area. The app then reads that area again at a larger size. These tools work also when the photo already has prices.
+
+| # | Failure | Rule |
+|---|---|---|
+| P5-1 | The user pushes Back on the photo. The app closes. | Back on the photo (or while the photo is read) is the same as Retake. The screen goes live. |
+| P5-2 | The user cannot zoom the photo. Two near prices are hard to see and to tap. | Two fingers zoom (1x to 5x) and move the photo. The dots and the chips move with the photo. They keep their size, so they separate when the user zooms in. |
+| P5-3 | The zoom moves the photo out of the screen. | The photo always covers the screen. The offset is clamped. |
+| P5-4 | The photo OCR reads no price, or not the price that the user wants. | A tap on the photo (not on a dot or a chip) reads again an area of 220 x 110 dp around the finger. A one-finger line around an area reads again the box of that line. |
+| P5-5 | The area is small, so the OCR cannot read the small text. | The app crops the area from the full photo and scales it up (longest side 1600 px, scale 1x to 4x) before the OCR. |
+| P5-6 | The area is partly or fully outside the photo. Its size is zero. | The area is clamped to the photo. An area under 8 px on one side is ignored. |
+| P5-7 | The user zoomed in before the tap. | The tap area is in screen dp, so it covers a smaller part of the photo. The user zooms in to mark a smaller area. |
+| P5-8 | The new read finds a price that the first read also found. | A new read wins over the first read at the same place (overlap). |
+| P5-9 | The new read finds no price. | The old prices stay. The panel shows "No price in this area". |
+| P5-10 | The new read finds a price. | The price closest to the area center is selected. The panel shows it. |
+| P5-11 | The user taps Retake or Back while the area is read. | The read is cancelled. A late result does not change the live screen. |
+| P5-12 | The user marks a second area while the first is read. | The second mark is ignored until the first read ends. |
+| P5-13 | A one-finger move to draw the line also moves the photo. | One finger draws. Two fingers zoom and move. A move under the touch slop is a tap. |
+| P5-14 | The user taps a dot or a chip. | The dot or the chip takes the tap. The area read does not start. |
+| P5-15 | The user does not see which area the app reads. | The line shows while the finger draws. The read area shows as a frame until the read ends. |
+| P5-16 | A new read gives a price under the minimum price. | The minimum price does not apply to a marked area. The user asked for that area. |
+| P5-17 | The photo read is too strict. A weak read is not shown. | The photo uses the next higher sensitivity than live (see SETTINGS-FAILURES, Detection). |
+
+### Active dot on the photo
+
+| # | Failure | Rule |
+|---|---|---|
+| P5-18 | Two dots are near. The user cannot see which dot is active. | One dot component for live and for the photo. A normal dot is 12 dp: the level color with a thin white edge. The active dot (popup open, locked, or selected on the photo) is 24 dp with a thick white edge and a shadow, and is drawn last. When a dot is active, the other dots are dim. No rings of other colors. TalkBack reads "Selected" or "Not selected" on the photo. |
+| P5-20 | A dot is red in live and green on the photo for the same price. The color seems random. | The color shows the read quality only (OCR confidence times parser certainty). It does not use the stable frame count, so live and photo give the same color for the same read. |
+| P5-19 | Two dots are near. Their 48 dp touch targets overlap, and the top dot takes the taps of the other dot. | The touch target of a dot is not larger than the distance to the nearest dot (minimum 22 dp, maximum 48 dp). Targets do not overlap. Accepted: two near dots have a target under 48 dp. The user can zoom in to make them separate. |
+
+E2E verification: `ScanE2ETest.photo_tools` takes a photo, pushes Back, takes a photo again, zooms with two fingers, draws a line around the center area and taps a point. It checks the panel, the "Selected" dot state, and writes `report-photo-tools.json` and screenshots.
+
+## Top bar and currency sheet (field feedback 6)
+
+This list comes before the code. It changes the top bar (T1 to T12 stay true) and the currency sheet (PICKER-FAILURES).
+
+| # | Failure | Rule |
+|---|---|---|
+| B6-1 | The sheet height follows the list. When the search gives fewer rows, the sheet moves down. | The sheet has a fixed full height. The title and the search field stay at the top. |
+| B6-2 | The search text changes and the list stays scrolled in the middle. | The list goes to the top when the search text changes. |
+| B6-3 | The keyboard covers the last rows. | The sheet pads for the keyboard. The list ends above the keyboard. |
+| B6-4 | The sheet does not say which side the user changes. | The sheet has a title: "Currency of the prices" or "Home currency". |
+| B6-5 | The search has no clear control. | A clear button (48 dp) shows when the search has text. |
+| B6-6 | The bar shows two codes with no meaning. | Each side shows a caption ("Prices", "Home"), the flag and the code. At font scale 1.5 or more, the caption and the flag are not shown, so the bar stays inside the screen. |
+| B6-7 | The source equals home (at home, or no location). The swap does nothing and the user does not see why. | The middle shows "=" and it is not a button. The price side has an amber outline and the caption "Choose". TalkBack says that the source is the same as home and asks the user to choose. |
+| B6-8 | The swap changes the codes at once. The user does not see what changed. | The swap icon turns 180 degrees. The two codes slide across, each to the other side. A change from the sheet fades. |
+| B6-9 | The swap writes home and source in two writes. Between them, both sides show the same code and B6-7 flashes. | One DataStore edit writes the two values. |
+| B6-10 | The mode button shows only the icon of the other mode. The user does not see that two modes exist or which one is on. | A switch with two segments shows the two modes (numbers, dots). The mode in use is filled white. Each segment is a 48 dp target with the selected state for TalkBack. |
+| B6-11 | The codes change from the DataStore some milliseconds after the tap. The animation can start with the old codes. | The bar keeps the time of the last swap tap. A code change less than 1 second after it slides. Other changes fade. |
+
+E2E verification: `ScanE2ETest.top_bar_swap` reads the "=" state, chooses CNY in the sheet, swaps, and saves screenshots during and after the swap. `ScanE2ETest.dots_mode` uses the two mode segments.
+
+### Dot labels and dots under chips (field feedback 6)
+
+| # | Failure | Rule |
+|---|---|---|
+| D6-1 | In dots mode the user does not see which number a dot reads until a tap. | Each dot shows its raw read under it, very small (10 sp, white on a dark pill). The label does not take taps. The label of the dot with the open popup is hidden, because the popup shows the raw read. |
+| D6-6 | The label under a dot shows a number. The user thinks that it is the converted price. | The label shows the amount read and the code of its currency ("51.700 JPY"). With no known currency it shows the raw read and `?`. |
+| D6-2 | Two near dots have labels that overlap. | Accepted. The active dot is drawn last. On the photo the user zooms in to separate them. |
+| D6-3 | A label is near the screen edge. | The label is clamped inside the screen, like the dot. |
+| D6-4 | In numbers mode the user does not see which place a chip tracks. | The same dot component shows at the center of the price box (not active, no touch target). The chip stays above the box and is drawn on top of the dot. |
+| D6-5 | The user does not want the dots in numbers mode. | A settings switch "Dots under chips" hides them. It is on by default. |
+
+## In-place prices, like Google Lens (field feedback 7)
+
+This list comes before the code. Numbers mode no longer draws a chip above the price. It paints over the price text and writes the converted price in the same place. These rules replace S1 to S4 (chip place) for numbers mode.
+
+| # | Failure | Rule |
+|---|---|---|
+| L7-1 | Chips above many prices pile up and cover other prices. | The converted price covers only the box of the price text (plus 12% of the box height on each side). It never takes more space than the original price. |
+| L7-2 | The patch color does not match the tag. The patch looks like a sticker. | The background is the median color of a ring of pixels just outside the price box, in the frame (live) or the photo. |
+| L7-3 | The text color does not match the tag. | The text color is the pixel inside the box that is farthest from the background. |
+| L7-4 | The sampled colors give low contrast (blur, glare, a box on an edge). | When the contrast ratio is under 4.5, the text is black or white, whichever has more contrast with the background. |
+| L7-5 | The box is outside the bitmap, or has zero size, or the bitmap cannot be read. | The sampling is clamped to the bitmap. Any error gives no colors. Then the patch uses the surface color of the theme. |
+| L7-6 | The converted text is longer than the original ("128元" becomes "16,90 €"). | The text size goes down in steps until the text fits the box on one line. The minimum size is 8 sp. |
+| L7-7 | The box is very small (far tag). The patch is under 48 dp. | The touch target is at least 48 dp, centered on the box. The visible patch keeps the box size. |
+| L7-8 | The currency is unclear or no rate exists. | The patch shows the raw read and `?`. A tap opens the currency picker (D12). |
+| L7-9 | The user must see the lock state on a small patch. | Verifying: a small progress ring at the top end corner. Locked: a 2 dp outline in the tertiary color and a ✓ badge. Not sure: an outline in the error color and a ⚠ badge. Selected on the photo: a 3 dp outline in the primary color. |
+| L7-10 | The live box moves between OCR frames, so the patch is late on the old place for a moment. | Accepted. The tracker snaps a large move at once (F5-1). The patch uses the colors of the newest frame. |
+| L7-11 | The "quality dot" setting (D6-5) has no chip to sit under. | The dot (6 dp, level color) sits on the top start corner of the patch. The setting can hide it. |
+| L7-13 | The photo panel covers the lower prices of the photo. The user cannot see or tap them. | On the photo, the image and its prices fit in the space above the panel. The panel height is measured. |
+| L7-12 | A photo has many different prices (a shelf). | Each price has its own patch on its own box. Patches do not overlap when the price boxes do not overlap. E2E: `ScanE2ETest.many_prices` on `15_eu_shelf_8.png` (8 tags). |
+
+## Top bar without equal sides (field feedback 7)
+
+These rules replace B6-6 and B6-7 and PICKER-FAILURES A2.
+
+| # | Failure | Rule |
+|---|---|---|
+| E7-1 | The user picks for one side the code of the other side. The two sides are equal and nothing converts. | In the sheet, the code of the other side is disabled (dim, no tap). The row keeps its note ("Home" or "Prices"). |
+| E7-2 | No source is chosen and the location currency equals home (at home), or no location is known. | The app has no source. The price side shows "Choose" in place of a code. The swap is disabled. Bare numbers use the location currency (parser rule 38). A stored source that equals home is read as no source. |
+| E7-3 | The flags take space in the bar. | The bar shows no flags. The sheet keeps the flags. |
+| E7-4 | The mode switch is a custom control. | The mode switch, the photo sensitivity and the settings sensitivity use one Material 3 connected toggle group. |
+
+## Sensitivity on the photo (field feedback 7)
+
+| # | Failure | Rule |
+|---|---|---|
+| Q7-1 | The photo misses a weak price, or shows noise. The user must leave the photo to change the sensitivity. | The photo panel has the sensitivity group. A change is written to the settings and the photo prices are filtered again at once. The photo is not read again. |
+| Q7-2 | The change comes while an area is read again. | The area read continues. Its result uses the new sensitivity. |
+
+## Three modes, settings button, flash, first start (field feedback 8)
+
+This list comes before the code. These rules replace E7-2 (no source) and L7-11 (quality dot on the patch).
+
+| # | Failure | Rule |
+|---|---|---|
+| M8-1 | The user wants the chips above the price (as before) and also the in-place prices. | Three modes: Cards (chips above the price), Replace (in-place prices, L7), Dots. The top bar group has three segments. A new install starts in Replace. A stored `NUMBERS` is Cards. |
+| M8-2 | In Replace mode the quality dot on the corner is extra. | No dot. The patch has a 2 dp outline in the level color. The selected patch on the photo has a 4 dp outline and a shadow. |
+| M8-3 | In Cards mode the user does not see the place that a card reads. | A dot shows at the center of the price box, under the card (D6-4). The setting "Dots under cards" applies to Cards mode only. |
+| M8-4 | The mode group is near the settings button. Taps hit the wrong control. | The settings button goes to the bottom row, at the end. The top bar has only the currency pair and the mode group. The mode group sits on one dark pill, so all segments show on any picture. |
+| M8-5 | The flash button does not show. `hasTorch` was read before the camera was bound, and nothing drew the bar again. | The session observes the torch state of the controller. The flash unit flag is a Compose state, set when the camera is bound. |
+| M8-6 | On first start the price side shows "Choose". The user expects a value. | The source always has a value: the chosen source, else the location currency (when it is not home), else USD (EUR when home is USD). The swap is always on. |
+| M8-7 | On first start the user does not know what the two sides mean. | A dialog shows one time: prices in the source currency show in the home currency, and the source comes from the location. Buttons: "Change price currency" (opens the sheet) and "OK". Both close it for good. Debug test images skip it, unless the intent has `show_intro`. |
+| M8-9 | On the photo, the live camera shows behind the panel and at the sides of a fitted photo (gallery). | On the photo, a black layer covers the full screen under the photo, the panel and the bars. |
+| M8-10 | In Replace mode the text touches the outline, and a thick outline hides the tag. | The patch pads the price box by 25% of its height on each side, and the text has 6 dp of space on the sides and 2 dp at the top and bottom. The outline is 1.5 dp (selected: 2.5 dp). |
+| M8-11 | Green, amber and red dots and outlines have no meaning for the user. A legend text is not wanted. | No level colors on the screen. A dot is the primary color of the theme with a white edge. The Replace outline is the text color at 35% (selected: the primary color, 2.5 dp). TalkBack still says the confidence word. This replaces the color part of M8-2, P5-18, P5-20 and F5-7. |
+| M8-8 | The dialog flashes at each start, because the default settings say "not seen" before the store is read. | The screen gets the flag from the settings that `MainActivity` reads before the first frame. |
+
+## Crowded screens and the original (field feedback 10)
+
+This list comes before the code.
+
+| # | Failure | Rule |
+|---|---|---|
+| C10-1 | Cards mode on a dense shelf: cards cover each other and cannot be read. | Cards are placed one by one, in rank order (selected, locked, then the display rank). A card that would cover a placed card shows as a dot on its price. It has the same tap and TalkBack text. Zoom in and the card shows. |
+| C10-2 | Dots mode: the labels under the dots cover each other. | Labels are placed in the same order. A label that would cover a placed label is not drawn. The dot stays. Zoom in and the label shows. |
+| C10-3 | The user wants to compare the conversion with the original tag. | On the photo, hold one finger still (long-press time): the patches, cards, dots and marks hide while the finger stays down. On release they show again. A hold does not read an area and does not select. |
+| C10-4 | A hold that starts on a patch or a card. | The same: the overlay hides. The patch under the finger does not get a tap on release. |
+| C10-5 | Converted prices with cents are long. | Setting "Round converted prices": Never, From 100 (default, R29), Always. It applies to patches, cards, the dot popup and the photo panel. TalkBack keeps two decimals. |
+| C10-6 | The user chose a price currency and wants the detected one back. | The price currency sheet has a first row "Detect automatically". It clears the chosen source. The bar then shows the detected currency ("Detected"), or the default. |
+| C10-7 | The cards are too big for a dense shelf. | Setting "Card size": Compact, Small, Normal (default). Small: 12 sp text, 32 dp high. Accepted: a Small card is a touch target under 48 dp, by the choice of the user. |
+| C10-8 | The user likes the small labels of the dots, but wants the conversion. | Compact cards work like dots (a dot on the price, a tap shows the popup), and the small label under the dot shows the conversion ("≈ 16,90 €"), not the read. The label rule C10-2 applies. |
+
+## Dots with the home price, no cards (field feedback 11)
+
+This list comes before the code. It replaces M8-1 (three modes), M8-3, C10-1, C10-7 and C10-8, and the label text of D6-1 and D6-6.
+
+| # | Failure | Rule |
+|---|---|---|
+| N11-1 | Cards mode adds nothing that dots with a price label do not give, and cards cover the shelf. | Two modes: Replace and Dots. No cards. A stored `NUMBERS` mode reads as Replace. The "Dots under cards" and "Card size" settings are removed. |
+| N11-2 | The label under a dot shows the read price, so the user still must tap to see the home price. | The label shows the home price ("≈ 16,90 €"). With no conversion it shows the raw read and `?`. A tap shows the popup with the conversion and the raw read. The label rule C10-2 applies. |
+| N11-3 | The user wants to see the read price too. | Setting "Show the read price on dots", off by default: the label shows the home price first, then the read price in brackets ("≈ 16,90 € (128 CNY)"). |
+
+## Photo tools and opening photos (field feedback 12)
+
+This list comes before the code. It changes P5-13 (one finger draws).
+
+| # | Failure | Rule |
+|---|---|---|
+| T12-1 | One finger always draws a line, so the user cannot move a zoomed photo with one finger. | A pencil button on the photo panel turns drawing on and off (off at each new photo). Pencil off: one finger moves the photo. Pencil on: one finger draws the line around an area. A tap reads an area in both. Two fingers always zoom and move. |
+| T12-2 | Another app (gallery, files, chat) cannot send a photo to the app. | The app accepts `SEND` and `VIEW` of `image/*`. The photo opens as a gallery photo (no photo check). A new photo from another app replaces the photo on the screen. |
+| T12-3 | On a photo, the user must Retake before choosing a new photo. | The photo panel has a gallery button. A new photo replaces the photo on the screen. |
+| T12-4 | The mode icons have no text. | A long press on a mode button shows a tooltip with its name. |
+| T12-5 | The sensitivity group on the photo has no title. | The title "Sensitivity" is above it. |
+| T12-6 | The panel help text ("Tap or draw around…") takes space. | No help text. Only "Looking for more prices…" while the tiles are read. |
+| T12-7 | The user must search the same currencies again and again. | The sheet shows "Recent": the last 5 currencies that the user picked in a sheet. A detected currency or a swap does not count. |
+| T12-8 | The "Detect automatically" row touches the search field, and its name and text are long. | 8 dp of space above it. Name "Auto", text "Uses the currency on the price tags". |
+| T12-9 | The sheet is full height. Its rounded top corners under the status bar show the camera. | The sheet has square corners. The status bar has the sheet color, and the drag handle is below the status bar. |

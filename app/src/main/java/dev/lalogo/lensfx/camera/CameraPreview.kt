@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -47,7 +48,7 @@ private fun resolution(width: Int, height: Int) = ResolutionSelector.Builder()
     .setAspectRatioStrategy(AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO))
     .setResolutionStrategy(ResolutionStrategy(Size(width, height), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()
 
-private fun Bitmap.turned(degrees: Int) = if (degrees == 0) this else Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+internal fun Bitmap.turned(degrees: Int) = if (degrees == 0) this else Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
 
 /** Center crop to [aspect] (width / height), like FILL_CENTER does to the preview (G-R3). No crop when the aspect is not known yet. */
 private fun Bitmap.cropTo(aspect: Float): Bitmap {
@@ -61,12 +62,16 @@ private fun Bitmap.cropTo(aspect: Float): Bitmap {
 private fun ImageProxy.upright(degrees: Int): Bitmap = toBitmap().turned(degrees)
 
 /** Still JPEG decoded with a sample size (longest side at most 2048 px) and turned like the screen. `BitmapFactory` ignores EXIF, so the pixels are in sensor order (H2, H11, O1). */
-private fun ImageProxy.still(degrees: Int): Bitmap {
+private fun ImageProxy.still(degrees: Int, aspect: Float): Still {
     val bytes = ByteArray(planes[0].buffer.remaining()).also { planes[0].buffer.get(it) }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
     val sample = generateSequence(1) { it * 2 }.first { maxOf(bounds.outWidth, bounds.outHeight) / it <= MAX_STILL_SIDE }
     val bmp = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })) { "Cannot decode the still" }
-    return bmp.turned(degrees)
+    val turned = bmp.turned(degrees)
+    val photo = turned.cropTo(aspect)
+    // The JPEG stays for full-resolution tiles (docs/REAL-IMAGES.md R31). A decoder error only loses that.
+    val full = runCatching { FullRes(bytes, sample, degrees, bmp.width, bmp.height, (turned.width - photo.width) / 2, (turned.height - photo.height) / 2) }.getOrNull()
+    return Still(photo, full)
 }
 
 /** Gallery image: sample size so the longest side is at most 2048 px. `ImageDecoder` applies the EXIF rotation. A decode error or a memory error ends as an error text (docs/SCAN-FAILURES.md G2 to G4). */
@@ -128,23 +133,29 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
     }
 
     /** Takes one still. The caller must run on the main thread. */
-    suspend fun capture(): Bitmap = suspendCancellableCoroutine { c ->
+    suspend fun capture(): Still = suspendCancellableCoroutine { c ->
         controller.takePicture(
             executor,
             object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) = c.resumeWith(runCatching { image.use { it.still(screenDegrees(it.imageInfo.rotationDegrees)).cropTo(viewAspect) } })
+                override fun onCaptureSuccess(image: ImageProxy) = c.resumeWith(runCatching { image.use { it.still(screenDegrees(it.imageInfo.rotationDegrees), viewAspect) } })
                 override fun onError(exception: ImageCaptureException) = c.resumeWithException(exception)
             },
         )
     }
 
-    /** True when the camera has a flash unit (known after the bind). The screen reads it on the main thread, so it also stores the sensor orientation. */
-    val hasTorch get() = controller.cameraInfo?.also { sensorDegrees = it.sensorRotationDegrees }?.hasFlashUnit() == true
+    /** True when the bound camera has a flash unit. A Compose state, set when the controller reports the torch state after the bind (M8-5). */
+    var hasTorch by mutableStateOf(false)
+        private set
+
+    // The torch state comes when a camera is bound. Main thread: it is also the safe place to read the sensor orientation.
+    private val bound = Observer<Int> { hasTorch = controller.cameraInfo?.also { sensorDegrees = it.sensorRotationDegrees }?.hasFlashUnit() == true }
+
+    init { controller.torchState.observeForever(bound) }
 
     /** Main thread only. */
     fun torch(on: Boolean) { torchOn = on; controller.enableTorch(on) }
 
-    fun close() { torch(false); controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
+    fun close() { torch(false); controller.torchState.removeObserver(bound); controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
 }
 
 @Composable

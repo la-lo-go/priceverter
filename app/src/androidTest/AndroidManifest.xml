@@ -2,6 +2,14 @@
     <!-- The FX E2E test calls the real rates network from the test process. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application>
+        <!-- Lets the shared-photo test send a photo with a read grant, like another app. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="dev.lalogo.lensfx.test.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/test_files" />
+        </provider>
         <!-- The test process stands alone, so it needs the ML Kit registrars the app manifest has. -->
         <service
             android:name="com.google.mlkit.common.internal.MlKitComponentDiscoveryService"

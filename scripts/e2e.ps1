@@ -11,7 +11,8 @@ function Get-Emulator { $m = & $adb devices | Select-String '^(emulator-\d+)\s+d
 
 $serial = Get-Emulator
 if (-not $serial) {
-    Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $avd, '-no-snapshot-save', '-no-boot-anim' -WindowStyle Minimized
+    # Cold boot with the software GPU: the host Vulkan path stops the boot on this machine. Never a physical phone.
+    Start-Process "$sdk\emulator\emulator.exe" -ArgumentList '-avd', $avd, '-no-snapshot-load', '-no-snapshot-save', '-no-boot-anim', '-no-window', '-no-audio', '-gpu', 'swiftshader_indirect' -WindowStyle Hidden
     $end = (Get-Date).AddMinutes(8)
     while (-not $serial -and (Get-Date) -lt $end) { Start-Sleep 3; $serial = Get-Emulator }
     if (-not $serial) { throw 'Emulator did not appear.' }
@@ -39,5 +40,6 @@ New-Item -ItemType Directory -Force $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-scan/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-settings/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-a11y/. $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e-real/. $out | Out-Null
 Write-Host "Artifacts: $out"
 exit $code
