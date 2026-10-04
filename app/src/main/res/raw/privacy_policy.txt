@@ -1,6 +1,6 @@
 The camera image is processed on your device. It never leaves your device.
-LensFX downloads only exchange rates. It sends no personal data.
+Priceverter downloads only exchange rates. It sends no personal data.
 There is no account and there are no analytics.
-LensFX uses one permission: camera, to read price tags.
+Priceverter uses one permission: camera, to read price tags.
 
 Libraries: Jetpack Compose, CameraX, ML Kit Text Recognition, DataStore, Kotlin coroutines and serialization.

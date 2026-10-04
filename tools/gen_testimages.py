@@ -110,6 +110,35 @@ def scene(seed, label):
     return ImageChops.add(bg, noise, scale=1, offset=-128)
 
 
+SHELF = [("Milch", "1,29 €"), ("Brot", "2,49 €"), ("Äpfel", "0,99 €"), ("Käse", "3,75 €"), ("Wein", "12,90 €"), ("Kaffee", "5,49 €"), ("Honig", "7,99 €"), ("Tee", "4,25 €")]
+SHELF_FILE = "15_eu_shelf_8.png"
+
+
+def shelf(seed=15):
+    """Eight small tags with different prices on one shelf (docs/SCAN-FAILURES.md L7-12)."""
+    rnd = random.Random(seed)
+    base = (120, 100, 80)
+    bg = Image.new("RGB", (W, H), base)
+    d = ImageDraw.Draw(bg)
+    for y in range(0, H, 6):
+        k = int(40 * (y / H) - 20)
+        d.line([(0, y), (W, y)], fill=tuple(max(0, min(255, c + k)) for c in base), width=6)
+    bg = bg.filter(ImageFilter.GaussianBlur(4))
+    lw, lh = 440, 300
+    for i, (item, price) in enumerate(SHELF):
+        col, row = i % 2, i // 2
+        label = make_label(["#ffd400", "#ffffff"][(i + row) % 2], "#111111", [(item, "arial.ttf", 48), (price, "arialbd.ttf", 120)], lw, lh)
+        mask = Image.new("L", label.size, 255)
+        a = rnd.uniform(-3, 3)
+        label, mask = label.rotate(a, Image.BICUBIC, expand=True), mask.rotate(a, Image.BICUBIC, expand=True)
+        x = 50 + col * 520 + rnd.randint(-10, 10)
+        y = 200 + row * 400 + rnd.randint(-10, 10)
+        bg.paste(label, (x, y), mask)
+    bg = bg.filter(ImageFilter.GaussianBlur(0.8))
+    noise = Image.effect_noise((W, H), 14).convert("RGB")
+    return ImageChops.add(bg, noise, scale=1, offset=-128)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = []
@@ -117,6 +146,8 @@ def main():
         file = f"{i:02d}_{name}.png"
         scene(i, make_label(bg, fg, lines, 900, 700)).save(OUT / file)
         manifest.append({"file": file, "expectedCurrency": cur, "expectedAmount": amt, "ambiguous": amb, "note": note})
+    shelf().save(OUT / SHELF_FILE)
+    manifest.append({"file": SHELF_FILE, "expectedCurrency": "EUR", "expectedAmounts": [float(p.split()[0].replace(",", ".")) for _, p in SHELF], "ambiguous": False, "note": "Eight tags with different prices."})
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {len(manifest)} images to {OUT}")
 

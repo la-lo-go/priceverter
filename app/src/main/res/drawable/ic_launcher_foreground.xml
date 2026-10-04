@@ -1,27 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher foreground: viewfinder corners around a gold coin with exchange arrows. Content stays in the 66 dp safe zone. -->
+<!-- Launcher foreground: the gold "≈" of a converted price, no circle. Flat, inside the 66 dp safe zone (docs/UI-REFERENCE.md I9-1 to I9-3). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Viewfinder corners. -->
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M33,43V37Q33,33 37,33H43 M65,33H71Q75,33 75,37V43 M75,65V71Q75,75 71,75H65 M43,75H37Q33,75 33,71V65" />
-    <!-- Coin shadow. -->
-    <path android:fillColor="#40000000" android:pathData="M54,56.5m-17,0a17,17 0,1 1,34 0a17,17 0,1 1,-34 0" />
-    <!-- Coin. -->
-    <path android:pathData="M54,54m-17,0a17,17 0,1 1,34 0a17,17 0,1 1,-34 0">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="40" android:startY="38" android:endX="68" android:endY="70">
-                <item android:offset="0" android:color="#FFFFE08A" />
-                <item android:offset="1" android:color="#FFF2A93B" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Coin rim. -->
-    <path android:strokeColor="#FFD08A22" android:strokeWidth="1.8"
-        android:pathData="M54,54m-14.2,0a14.2,14.2 0,1 1,28.4 0a14.2,14.2 0,1 1,-28.4 0" />
-    <!-- Exchange arrows. -->
-    <path android:strokeColor="#FF1E2A5E" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M45.5,50H62 M58,46L62,50L58,54 M62.5,58H46 M50,54L46,58L50,62" />
+    <path android:strokeColor="#FFFFC20E" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M39.5,47.5C44.25,42.5 49.25,42.5 54,47.5S63.75,52.5 68.5,47.5M39.5,60.5C44.25,55.5 49.25,55.5 54,60.5S63.75,65.5 68.5,60.5" />
 </vector>

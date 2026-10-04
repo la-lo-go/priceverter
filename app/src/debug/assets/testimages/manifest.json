@@ -96,5 +96,21 @@
     "expectedAmount": null,
     "ambiguous": false,
     "note": "Weight."
+  },
+  {
+    "file": "15_eu_shelf_8.png",
+    "expectedCurrency": "EUR",
+    "expectedAmounts": [
+      1.29,
+      2.49,
+      0.99,
+      3.75,
+      12.9,
+      5.49,
+      7.99,
+      4.25
+    ],
+    "ambiguous": false,
+    "note": "Eight tags with different prices."
   }
 ]

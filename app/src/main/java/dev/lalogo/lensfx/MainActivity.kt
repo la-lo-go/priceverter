@@ -1,6 +1,8 @@
 package dev.lalogo.lensfx
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -22,6 +24,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 class MainActivity : ComponentActivity() {
+    /** A photo sent (`SEND`) or opened (`VIEW`) from another app (docs/SCAN-FAILURES.md T12-2). */
+    private var shared by mutableStateOf<Uri?>(null)
+
+    private fun Intent.photo(): Uri? = when (action) {
+        Intent.ACTION_SEND -> getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        Intent.ACTION_VIEW -> data
+        else -> null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.photo()?.let { shared = it }
+    }
+
     override fun onStart() {
         super.onStart()
         (application as LensFxApp).container.onAppStart()
@@ -31,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val frames = debugFrameSource(this, intent.getStringExtra("test_image"))
+        shared = intent.photo()
         val repo = (application as LensFxApp).container.settingsRepository
         // One blocking read before the first frame. It stops the theme flash from the default value.
         val initial = runBlocking { repo.settings.first() }
@@ -40,7 +57,9 @@ class MainActivity : ComponentActivity() {
             LensFxTheme(settings.theme) {
                 val dark = settings.theme.isDark()
                 LaunchedEffect(dark) { enableEdgeToEdge(if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)) }
-                PermissionGate { if (inSettings) SettingsScreen(settings) { inSettings = false } else ScanScreen(frames) { inSettings = true } }
+                // The intro flag comes from the settings read before the first frame, so the dialog does not flash (M8-8). Test images skip it (M8-7).
+                val intro = !settings.introSeen && intent.getBooleanExtra("show_intro", frames == null)
+                PermissionGate { if (inSettings) SettingsScreen(settings) { inSettings = false } else ScanScreen(frames, intro, shared) { inSettings = true } }
             }
         }
     }

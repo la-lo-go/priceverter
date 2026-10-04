@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shared-photo E2E test sends a photo from the test cache, like another app (docs/SCAN-FAILURES.md T12-2). -->
+<paths>
+    <cache-path name="shared" path="." />
+</paths>

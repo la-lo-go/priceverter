@@ -86,3 +86,19 @@ This list comes before the code.
 | M6 | Box smoothing of 0.5 adds lag at a low frame rate. | Smoothing factor 0.7 toward the new box. |
 | M7 | A missed track stays at its old place for 3 frames: a ghost dot. | A missed track moves with the median shift. Only a track seen in the last frame, or a held track, is drawn when it missed more than 1 frame. |
 | M8 | A median of zero tracks or of one outlier. | No shift when no track matched. The median of one value is that value. |
+
+## Lag, loss and value change (field feedback 5)
+
+This list comes before the code. These rules replace M5, M6 and M7 and rules 3 and 4 where they are different.
+
+| # | Failure | Rule |
+|---|---|---|
+| F5-1 | The camera moves fast. The dot comes late to the new place (lag). | The smoothing factor is 0.7 only for a small move (center move under half the box height). A larger move goes to the new box at once. |
+| F5-2 | The camera moves fast. No box overlaps its old place, pass 1 matches nothing, and all prices get new ids. | The tracker keeps the last camera shift. Pass 1 compares each track moved by that shift. When pass 1 matches nothing, the missed tracks move by the last shift, and the shift then decays by half. |
+| F5-3 | A price is lost for some frames (blur) and comes back with a new id. The dot blinks. | A track lives 6 missed frames (was 3). It is drawn for 3 missed frames (was 1). It moves with the camera shift while it is missed. |
+| F5-4 | The same value comes back far from the old center after a fast move. | Pass 2 accepts the same value up to 3 box heights from the track center (was 1.5). |
+| F5-5 | The value alternates between two reads (128, 126, 128, 126). | The vote uses 7 frames (was 5). The shown value changes only when a new value has more votes than the shown value. A tie keeps the shown value. |
+| F5-6 | A ghost dot stays for 3 frames after the price leaves. | Accepted (about half a second). It moves with the camera, so it leaves the screen with the price. |
+
+E2E verification: the static test images cannot move. `ScanE2ETest` checks that the live chips, the lock and the dots still work on them. Check the motion on a phone.
+| F5-7 | The level (dot color) used the stable frame count. A new price was always red in live and green on the photo. | The level comes from the read quality only (SCAN-FAILURES P5-20). The verified lock still uses the full confidence. |

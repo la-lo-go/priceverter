@@ -24,10 +24,11 @@ data class TrackedPrice(
 
 private const val IOU_MIN = 0.3f
 private const val SMOOTH = 0.7f
-private const val NEAR = 1.5f
-private const val DRAW_MAX_MISSED = 1
-private const val VOTE_FRAMES = 5
-private const val MAX_MISSED = 3
+private const val NEAR = 3f
+private const val SNAP = 0.5f
+private const val DRAW_MAX_MISSED = 3
+private const val VOTE_FRAMES = 7
+private const val MAX_MISSED = 6
 private const val HELD_MAX_MISSED = 10
 private const val DEFAULT_OCR = 0.8f
 private const val STABLE_FULL = 5f
@@ -40,6 +41,16 @@ private const val DIFF_MAX = 0.4f
 
 fun confidenceOf(ocr: Float?, stableFrames: Int, certainty: Float): Float =
     ((ocr ?: DEFAULT_OCR) * minOf(1f, stableFrames / STABLE_FULL) * certainty).let { if (it.isNaN()) 0f else it.coerceIn(0f, 1f) }
+
+/** Read quality: OCR confidence (0.8 when unknown) times parser certainty (docs/SETTINGS-FAILURES.md D5-4). */
+fun Detection.quality() = (ocrConfidence ?: DEFAULT_OCR) * candidate.certainty
+
+/** A photo has one read: a detection is a price seen in enough frames. No tracker (docs/REAL-IMAGES.md R23). */
+fun Detection.still(id: Int): TrackedPrice {
+    val stable = STABLE_FULL.toInt()
+    val conf = confidenceOf(ocrConfidence, stable, candidate.certainty)
+    return TrackedPrice(id, candidate, box, conf, levelOf(quality()), stable, false)
+}
 
 private fun levelOf(confidence: Float) = when {
     confidence >= HIGH_MIN -> Level.HIGH
@@ -56,7 +67,7 @@ fun List<Detection>.dedupeOverlapping(): List<Detection> =
     sortedWith(compareByDescending<Detection> { it.candidate.currency != null }.thenByDescending { it.candidate.certainty }.thenByDescending { it.ocrConfidence ?: 0f })
         .fold(emptyList()) { kept, d -> if (kept.any { overlaps(it.box, d.box) }) kept else kept + d }
 
-private fun overlaps(a: Box, b: Box): Boolean {
+fun overlaps(a: Box, b: Box): Boolean {
     if (!a.valid() || !b.valid()) return false
     val w = minOf(a.right, b.right) - maxOf(a.left, b.left)
     val h = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
@@ -78,12 +89,11 @@ private fun Box.moved(dx: Float, dy: Float) = Box(left + dx, top + dy, right + d
 
 private fun List<Float>.median() = if (isEmpty()) 0f else sorted()[size / 2]
 
-private fun smooth(old: Box, new: Box) = Box(
-    old.left + SMOOTH * (new.left - old.left),
-    old.top + SMOOTH * (new.top - old.top),
-    old.right + SMOOTH * (new.right - old.right),
-    old.bottom + SMOOTH * (new.bottom - old.bottom),
-)
+/** Smoothing only for a small move. A large move goes to the new box at once, so the dot does not lag (F5-1). */
+private fun smooth(old: Box, new: Box): Box {
+    val k = if (kotlin.math.hypot(new.cx() - old.cx(), new.cy() - old.cy()) > SNAP * (old.bottom - old.top)) 1f else SMOOTH
+    return Box(old.left + k * (new.left - old.left), old.top + k * (new.top - old.top), old.right + k * (new.right - old.right), old.bottom + k * (new.bottom - old.bottom))
+}
 
 private fun PriceCandidate.key() = amount.stripTrailingZeros() to currency
 
@@ -94,6 +104,7 @@ private class Track(val id: Int, d: Detection) {
     var stable = 1
     var missed = 0
     val votes = ArrayDeque(listOf(d.candidate))
+    private var shown = d.candidate
 
     fun hit(d: Detection) {
         box = smooth(box, d.box)
@@ -106,8 +117,13 @@ private class Track(val id: Int, d: Detection) {
 
     fun strong() = levelOf(confidenceOf(ocr, stable, votes.last().certainty)) != Level.LOW
 
-    fun winner(): PriceCandidate =
-        votes.groupBy { it.key() }.values.maxWith(compareBy({ it.size }, { votes.lastIndexOf(it.last()) })).last()
+    /** The shown value changes only when another value has more votes. A tie keeps it (F5-5). */
+    fun winner(): PriceCandidate {
+        val groups = votes.groupBy { it.key() }
+        val best = groups.values.maxWith(compareBy({ it.size }, { votes.lastIndexOf(it.last()) }))
+        if (best.size > (groups[shown.key()]?.size ?: 0)) shown = best.last()
+        return groups[shown.key()]?.last() ?: shown
+    }
 }
 
 /** Verified lock. Counts agreeing frames. See `TRACKING-FAILURES.md`, section Verified lock. */
@@ -141,13 +157,21 @@ class PriceTracker {
     private val tracks = mutableListOf<Track>()
     private var nextId = 1
     private var lock: Verify? = null
+    private var shiftX = 0f
+    private var shiftY = 0f
 
-    /** Two passes (docs/TRACKING-FAILURES.md M4 to M8): IoU, then the camera shift moves the other tracks, then IoU or a near center with the same value. */
+    /**
+     * Two passes (docs/TRACKING-FAILURES.md M4 to M8, F5-2): IoU against the track at its place or moved by the last camera shift (the camera
+     * can stop), then the new shift moves the other tracks, then IoU or a near center with the same value. Without a pass 1 match, the last
+     * shift is used and decays by half.
+     */
     fun update(detections: List<Detection>): List<TrackedPrice> {
         val valid = detections.filter { it.box.valid() }
-        val first = greedy(tracks, valid) { t, d -> iou(t.box, d.box).takeIf { it >= IOU_MIN } }
-        val dx = first.map { (t, d) -> d.box.cx() - t.box.cx() }.median()
-        val dy = first.map { (t, d) -> d.box.cy() - t.box.cy() }.median()
+        val first = greedy(tracks, valid) { t, d -> maxOf(iou(t.box, d.box), iou(t.box.moved(shiftX, shiftY), d.box)).takeIf { it >= IOU_MIN } }
+        val dx = if (first.isEmpty()) shiftX else first.map { (t, d) -> d.box.cx() - t.box.cx() }.median()
+        val dy = if (first.isEmpty()) shiftY else first.map { (t, d) -> d.box.cy() - t.box.cy() }.median()
+        shiftX = if (first.isEmpty()) dx / 2 else dx
+        shiftY = if (first.isEmpty()) dy / 2 else dy
         val rest = tracks.filter { it !in first.keys }.onEach { it.box = it.box.moved(dx, dy) }
         val matched = first + greedy(rest, valid.filter { it !in first.values }, ::nearScore)
         tracks.filter { it !in matched.keys }.forEach { it.missed++ }
@@ -172,7 +196,7 @@ class PriceTracker {
             .sortedByDescending { it.third }
             .fold(mutableMapOf()) { acc, (t, d, _) -> acc.also { if (t !in it && d !in it.values) it[t] = d } }
 
-    /** IoU pairs score above 1. Otherwise the same value with a center nearer than 1.5 box heights scores 0..1 (M4, M5). */
+    /** IoU pairs score above 1. Otherwise the same value with a center nearer than 3 box heights scores 0..1 (M4, M5, F5-4). */
     private fun nearScore(t: Track, d: Detection): Float? {
         val o = iou(t.box, d.box)
         if (o >= IOU_MIN) return 1f + o
@@ -186,6 +210,7 @@ class PriceTracker {
         val v = lock?.takeIf { it.id == t.id }
         val c = v?.fixed ?: t.winner()
         val conf = confidenceOf(t.ocr, t.stable, c.certainty)
-        return TrackedPrice(t.id, c, t.box, conf, levelOf(conf), t.stable, v != null, v?.state ?: LockState.NONE, v?.progress ?: 0f)
+        // The level (dot color) is the read quality only, so live and photo agree (SCAN-FAILURES P5-20, F5-7).
+        return TrackedPrice(t.id, c, t.box, conf, levelOf((t.ocr ?: DEFAULT_OCR) * c.certainty), t.stable, v != null, v?.state ?: LockState.NONE, v?.progress ?: 0f)
     }
 }

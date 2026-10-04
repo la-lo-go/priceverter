@@ -1,11 +1,13 @@
 package dev.lalogo.lensfx
 
 import android.content.ContentValues
+import android.graphics.Point
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,7 +43,7 @@ class ScanE2ETest {
         // A shell start is not blocked by the background-activity-start rules (the first scenario can run while the launcher is in front).
         // A system overlay (for example the assistant popup left by an earlier test) can hold the focus. Dismiss it and start again.
         repeat(3) {
-            device.executeShellCommand("am start -n $SCAN_PKG/.MainActivity --es test_image $image")
+            device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image $image")
             if (device.wait(Until.hasObject(By.pkg(SCAN_PKG)), 8_000L)) return
             device.pressBack()
             device.pressHome()
@@ -58,8 +60,9 @@ class ScanE2ETest {
     private fun choose(): JSONObject {
         chipNode()?.click()
         val search = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000L)
-        search?.text = "CNY"
-        val row = device.wait(Until.findObject(By.textStartsWith("CNY")), 5_000L)
+        search?.click()
+        type("CNY")
+        val row = device.wait(Until.findObject(By.res("currency_CNY")), 5_000L)
         row?.click()
         Thread.sleep(SETTLE_MS)
         val resolved = chipDesc()?.contains("about") == true
@@ -119,12 +122,19 @@ class ScanE2ETest {
         device.executeShellCommand("am force-stop $SCAN_PKG")
         device.executeShellCommand("pm clear $SCAN_PKG")
         device.executeShellCommand("pm grant $SCAN_PKG android.permission.CAMERA")
-        device.executeShellCommand("am start -n $SCAN_PKG/.MainActivity")
+        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity")
         val r = JSONObject()
+        // First start with the camera: the intro dialog (M8-7).
+        val intro = device.wait(Until.findObject(By.res("intro_text")), CHIP_WAIT)
+        r.put("intro", intro?.text ?: JSONObject.NULL)
+        device.takeScreenshot(File(dir, "camera_intro.png"))
+        device.findObject(By.res("intro_ok"))?.click()
         val shutter = device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
+        r.put("torch", device.hasObject(By.res("torch"))).put("settingsInBottomRow", device.findObject(By.res("settings_button"))?.visibleCenter?.y?.let { it > device.displayHeight / 2 } ?: false)
         device.takeScreenshot(File(dir, "camera_live.png"))
-        shutter?.click()
+        // The camera draws the bar again often: find the shutter again just before the tap.
+        device.findObject(By.res("shutter"))?.click()
         val still = device.wait(Until.findObject(By.res("retake")), CAPTURE_WAIT) != null
         device.wait(Until.gone(By.text("Reading price…")), CAPTURE_WAIT)
         Thread.sleep(SETTLE_MS)
@@ -133,6 +143,30 @@ class ScanE2ETest {
         File(dir, "report-scan-camera.json").writeText(r.toString(2))
         publish()
         assertEquals(true, shutter != null)
+        assertTrue("camera: $r", r.opt("intro") != JSONObject.NULL && r.optBoolean("settingsInBottomRow"))
+    }
+
+    /** Intro (M8-7, M8-8): shows on a first start, "Change price currency" opens the sheet, and it does not show again. */
+    @Test
+    fun intro_once() {
+        launch("02_cn_yuan_word.png")
+        device.executeShellCommand("am force-stop $SCAN_PKG")
+        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
+        val r = JSONObject()
+        r.put("intro", device.wait(Until.findObject(By.res("intro_text")), CHIP_WAIT)?.text ?: JSONObject.NULL)
+        device.takeScreenshot(File(dir, "intro.png"))
+        device.findObject(By.res("intro_change"))?.click()
+        r.put("sheetAfterChange", device.wait(Until.findObject(By.text("Currency of the prices")), 5_000L) != null)
+        device.takeScreenshot(File(dir, "intro_change_sheet.png"))
+        device.pressBack()
+        device.executeShellCommand("am force-stop $SCAN_PKG")
+        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
+        device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS)
+        r.put("introAgain", device.hasObject(By.res("intro_text")))
+        File(dir, "report-intro.json").writeText(r.toString(2))
+        publish()
+        assertTrue("intro: $r", r.opt("intro") != JSONObject.NULL && r.optBoolean("sheetAfterChange") && !r.optBoolean("introAgain"))
     }
 
 
@@ -153,25 +187,87 @@ class ScanE2ETest {
     /** Compose puts the description of a merged clickable on its first child. */
     private fun desc(tag: String) = device.wait(Until.findObject(By.res(tag)), 5_000L)?.let { it.contentDescription ?: it.children.firstOrNull()?.contentDescription }
 
-    /** Top bar: source (detected CNY), swap, then home and source change and the chip converts again. */
+    /** Types into the focused field with the shell, so it works with any keyboard (some phones ignore `UiObject2.setText`). */
+    private fun type(text: String) { device.executeShellCommand("input text $text"); Thread.sleep(800L) }
+
+    /** Top bar (docs/SCAN-FAILURES.md B6-1 to B6-11, E7-1 to E7-4): no source at home, the other side disabled in the sheet, a choice of CNY, then the swap. */
     @Test
     fun top_bar_swap() {
         val r = JSONObject()
         launch("02_cn_yuan_word.png")
         device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
-        val before = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc())
+        val home = desc("bar_home").orEmpty().substringAfter(": ")
+        val first = JSONObject().put("source", desc("bar_source")).put("home", home).put("swapEnabled", device.findObject(By.res("bar_swap"))?.isEnabled ?: JSONObject.NULL)
+        device.takeScreenshot(File(dir, "topbar_first.png"))
+        device.findObject(By.res("bar_source"))?.click()
+        val title = device.wait(Until.findObject(By.text("Currency of the prices")), 5_000L) != null
+        val homeRow = device.wait(Until.findObject(By.res("currency_top_$home")), 5_000L)
+        r.put("homeRowEnabled", homeRow?.isEnabled ?: JSONObject.NULL)
+        device.takeScreenshot(File(dir, "topbar_sheet.png"))
+        device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000L)?.click()
+        type("CNY")
+        device.takeScreenshot(File(dir, "topbar_sheet_search.png"))
+        device.wait(Until.findObject(By.res("currency_CNY")), 5_000L)?.click()
+        Thread.sleep(SETTLE_MS)
+        device.findObject(By.res("bar_source"))?.click()
+        device.wait(Until.findObject(By.res("currency_auto")), 5_000L)?.click()
+        Thread.sleep(SETTLE_MS)
+        r.put("autoDetected", desc("bar_source")?.contains("detected") == true).put("autoSource", desc("bar_source") ?: JSONObject.NULL)
+        device.takeScreenshot(File(dir, "topbar_auto.png"))
+        val before = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc()).put("swapEnabled", device.findObject(By.res("bar_swap"))?.isEnabled ?: JSONObject.NULL)
         device.takeScreenshot(File(dir, "topbar_before.png"))
         device.findObject(By.res("bar_swap"))?.click()
+        Thread.sleep(120L)
+        device.takeScreenshot(File(dir, "topbar_swap_moving.png"))
         Thread.sleep(SETTLE_MS)
         val after = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc())
         device.takeScreenshot(File(dir, "topbar_after.png"))
-        r.put("before", before).put("after", after)
+        r.put("first", first).put("sheetTitle", title).put("before", before).put("after", after)
         File(dir, "report-topbar.json").writeText(r.toString(2))
         publish()
-        assertTrue(before.optString("source").contains("CNY") && before.optString("source").contains("detected"))
-        assertTrue(after.optString("home").contains("CNY") && after.optString("source") == "Source currency: " + before.optString("home").substringAfter(": "))
-        assertTrue(after.optString("chip") != before.optString("chip") && after.optString("chip").contains("about 128"))
+        // The source always has a value and is never home (M8-6).
+        assertTrue("first: $r", first.optString("source").startsWith("Source currency: ") && first.optString("source") != "Source currency: $home" && first.opt("swapEnabled") == true)
+        assertTrue("sheet: $r", title && r.opt("homeRowEnabled") == false && before.optString("source").contains("CNY") && before.opt("swapEnabled") == true && r.optBoolean("autoDetected"))
+        assertTrue("swap: $r", after.optString("home").contains("CNY") && after.optString("source") == "Source currency: $home" && after.optString("chip").contains("about 128"))
+    }
+
+    private fun chips() = device.findObjects(By.res(Pattern.compile("chip_[0-9]+"))).orEmpty()
+
+    /** Amounts read by the chips ("1,29 € ..." speech starts with the amount), and whether two chip targets overlap. */
+    private fun shelfState(): JSONObject {
+        val nodes = chips()
+        val speech = nodes.mapNotNull { it.contentDescription ?: it.children.firstOrNull()?.contentDescription }
+        val bounds = nodes.map { it.visibleBounds }
+        val overlaps = bounds.indices.sumOf { i -> (i + 1 until bounds.size).count { j -> android.graphics.Rect(bounds[i]).intersect(bounds[j]) } }
+        return JSONObject().put("count", nodes.size).put("amounts", JSONArray(speech.map { it.substringBefore(" ") }.distinct())).put("overlaps", overlaps).put("speech", JSONArray(speech))
+    }
+
+    /** Many prices (docs/SCAN-FAILURES.md L7-1 to L7-12, Q7-1): 8 tags, each with its own patch on its own price, live and on the photo, then the photo sensitivity. */
+    @Test
+    fun many_prices() {
+        val r = JSONObject()
+        launch("15_eu_shelf_8.png")
+        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS * 2)
+        r.put("live", shelfState())
+        device.takeScreenshot(File(dir, "shelf_live.png"))
+        device.findObject(By.res("shutter"))?.click()
+        device.wait(Until.findObject(By.res("retake")), 15_000L)
+        panelDone()
+        Thread.sleep(SETTLE_MS)
+        r.put("photo", shelfState())
+        device.takeScreenshot(File(dir, "shelf_photo.png"))
+        device.findObject(By.res("sensitivity_LOW"))?.click()
+        Thread.sleep(SETTLE_MS)
+        r.put("photoLow", shelfState()).put("lowChecked", device.findObject(By.res("sensitivity_LOW"))?.isChecked ?: JSONObject.NULL)
+        device.takeScreenshot(File(dir, "shelf_photo_low.png"))
+        File(dir, "report-shelf.json").writeText(r.toString(2))
+        publish()
+        listOf("live", "photo", "photoLow").forEach { k ->
+            val o = r.getJSONObject(k)
+            assertTrue("$k: $r", o.getJSONArray("amounts").length() >= 6 && o.getInt("overlaps") == 0)
+        }
     }
 
     /** Live lock: tap -> Verifying -> Locked, then the shutter must be Confirmed by photo. An unclear price opens the currency picker, so it has no lock (docs/SCAN-FAILURES.md D12). */
@@ -210,41 +306,28 @@ class ScanE2ETest {
         return uri
     }
 
-    /** Gallery: the Photo Picker returns an image, and it goes through the still state machine (reading, chips, select, retake). */
+    /** Another app opens a photo with the app (docs/SCAN-FAILURES.md T12-2): it opens as a photo with its prices. */
     @Test
-    fun gallery_pick() {
+    fun open_shared_photo() {
         val r = JSONObject()
-        val uris = listOf("02_cn_yuan_word.png", "07_eu_499.png").map(::insertImage)
-        try {
-            // The picker (com.google.android.photopicker) names each thumbnail "Photo taken on ...". The order is not fixed, so each pick must give a price and the two picks must differ.
-            val panels = mutableListOf<String?>()
-            listOf(0 to "CNY|EUR", 1 to "CNY|EUR").forEach { (index, currency) ->
-                launch("11_neg_phone.png")
-                device.wait(Until.findObject(By.res("gallery")), CHIP_WAIT)
-                Thread.sleep(SETTLE_MS)
-                device.findObject(By.res("gallery"))?.click()
-                val thumbs = device.wait(Until.findObjects(By.desc(Pattern.compile("Photo taken.*"))), 15_000L)?.sortedWith(compareBy({ it.visibleBounds.top }, { it.visibleBounds.left }))
-                device.takeScreenshot(File(dir, "gallery_picker_$index.png"))
-                thumbs?.getOrNull(index)?.click()
-                // This picker build keeps a selection bar with a Done button.
-                device.wait(Until.findObject(By.text("Done")), 3_000L)?.click()
-                val still = device.wait(Until.findObject(By.res("retake")), 20_000L) != null
-                val chip = device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT) != null
-                Thread.sleep(SETTLE_MS)
-                val panel = panel("panel_raw")
-                device.takeScreenshot(File(dir, "gallery_still_$index.png"))
-                r.put("pick$index", JSONObject().put("thumbs", thumbs?.size ?: 0).put("still", still).put("chip", chip).put("panel", panel ?: JSONObject.NULL).put("expectedCurrency", currency))
-                chipNode()?.click()
-                retake(r)
-                panels += panel
-                assertTrue("pick $index: $r", still && chip && Regex(currency).containsMatchIn(panel.orEmpty()))
-            }
-            assertTrue("the two picks must differ: $panels", panels[0] != panels[1])
-        } finally {
-            uris.forEach { instr.targetContext.contentResolver.delete(it, null, null) }
-            File(dir, "report-gallery.json").writeText(r.toString(2))
-            publish()
-        }
+        launch("11_neg_phone.png")
+        device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
+        // The test sends the photo from its own FileProvider with a read grant, like a gallery or a chat app.
+        val src = File(instr.context.cacheDir, "shared.png").apply { instr.context.assets.open("testimages/07_eu_499.png").use { i -> outputStream().use { i.copyTo(it) } } }
+        val uri = androidx.core.content.FileProvider.getUriForFile(instr.context, "dev.lalogo.lensfx.test.files", src)
+        instr.context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_SEND).setClassName(SCAN_PKG, "$SCAN_PKG.MainActivity").setType("image/png")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra("show_intro", false)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        val still = device.wait(Until.findObject(By.res("retake")), 20_000L) != null
+        val panel = panelDone()
+        device.takeScreenshot(File(dir, "shared_photo.png"))
+        r.put("still", still).put("panel", panel ?: JSONObject.NULL)
+        src.delete()
+        File(dir, "report-shared.json").writeText(r.toString(2))
+        publish()
+        assertTrue("shared: $r", still && r.optString("panel").contains("4,99"))
     }
 
     /** Dots mode (docs/SCAN-FAILURES.md D1 to D12): toggle, dots exist, a tap shows ONE popup with the conversion, the toggle goes back to chips. */
@@ -254,7 +337,7 @@ class ScanE2ETest {
         launch("02_cn_yuan_word.png")
         device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
-        val toggle = device.findObject(By.res("mode_toggle"))
+        val toggle = device.findObject(By.res("mode_DOTS"))
         r.put("toggleDesc", toggle?.contentDescription ?: JSONObject.NULL)
         toggle?.click()
         val dot = device.wait(Until.findObject(By.res("dot_0")), 10_000L)
@@ -263,16 +346,130 @@ class ScanE2ETest {
         r.put("dotFound", dot != null).put("dotDesc", dot?.contentDescription ?: dot?.children?.firstOrNull()?.contentDescription ?: JSONObject.NULL).put("noChipsInDots", !device.hasObject(By.res(Pattern.compile("chip_[0-9]+"))))
         dot?.click()
         val popup = device.wait(Until.findObject(By.res("dot_popup")), 5_000L)
-        val text = popup?.let { it.text ?: it.contentDescription ?: it.children.firstOrNull()?.text }
+        // Read the merged popup text from the node tree (some phones do not give it to UiObject2).
+        val text = nodes(instr.uiAutomation.rootInActiveWindow).firstOrNull { it.viewIdResourceName?.endsWith("dot_popup") == true }?.let { p -> nodes(p).firstNotNullOfOrNull { it.contentDescription ?: it.text } }
         Thread.sleep(500L)
         device.takeScreenshot(File(dir, "dots_popup.png"))
         r.put("popupFound", popup != null).put("popupText", text ?: JSONObject.NULL)
-        device.findObject(By.res("mode_toggle"))?.click()
+        r.put("dotLabel", device.findObject(By.text(Pattern.compile(".*128.*")))?.text ?: JSONObject.NULL)
+        device.findObject(By.res("mode_REPLACE"))?.click()
         val chips = device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), 10_000L) != null
         r.put("chipsAfterToggleBack", chips)
         File(dir, "report-dots.json").writeText(r.toString(2))
         publish()
-        assertTrue("dots: $r", dot != null && popup != null && text.toString().contains("≈") && chips)
+        assertTrue("dots: $r", dot != null && popup != null && (text.toString().contains("≈") || text.toString().contains("about")) && chips)
+    }
+
+    /** TalkBack state of a node whose id matches [id]. */
+    private fun stateOf(id: Regex): String? = nodes(instr.uiAutomation.rootInActiveWindow).firstOrNull { it.viewIdResourceName?.matches(id) == true }?.let { c -> nodes(c).firstNotNullOfOrNull { it.stateDescription } }?.toString()
+
+    /** Waits until the panel shows a final text (not "Reading price…") and the photo tiles are read (docs/REAL-IMAGES.md R18). */
+    private fun panelDone(ms: Long = CHIP_WAIT): String? {
+        val end = System.currentTimeMillis() + ms
+        device.wait(Until.gone(By.text("Looking for more prices…")), ms)
+        while (System.currentTimeMillis() < end) { panel("panel_raw")?.takeIf { !it.startsWith("Reading") }?.let { return it }; Thread.sleep(200) }
+        return null
+    }
+
+    /** Photo tools (docs/SCAN-FAILURES.md P5-1 to P5-19): Back, selected dot, tap on an empty area, line around the price, two-finger zoom. */
+    @Test
+    fun photo_tools() {
+        val r = JSONObject()
+        val w = device.displayWidth
+        val h = device.displayHeight
+        try {
+            launch("07_eu_499.png")
+            device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+            Thread.sleep(SETTLE_MS)
+            device.findObject(By.res("shutter"))?.click()
+            device.wait(Until.findObject(By.res("retake")), 15_000L)
+            device.pressBack()
+            r.put("backGoesLive", device.wait(Until.findObject(By.res("shutter")), 5_000L) != null && device.currentPackageName == SCAN_PKG)
+            device.findObject(By.res("mode_DOTS"))?.click()
+            device.wait(Until.findObject(By.res("dot_0")), CHIP_WAIT)
+            Thread.sleep(SETTLE_MS)
+            device.findObject(By.res("shutter"))?.click()
+            device.wait(Until.findObject(By.res("retake")), 15_000L)
+            device.wait(Until.findObject(By.res("dot_0")), CHIP_WAIT)
+            panelDone()
+            Thread.sleep(SETTLE_MS)
+            r.put("dotState", stateOf(Regex(".*dot_[0-9]+")) ?: JSONObject.NULL)
+            device.takeScreenshot(File(dir, "photo_dot_selected.png"))
+            // The photo fits above the panel (L7-13), so the places come from the dot (the price center).
+            val c = device.findObject(By.res("dot_0"))!!.visibleCenter
+            // A tap on the empty wall above the tag: the area is read again and holds no price.
+            device.click(w / 2, maxOf(c.y - h / 4, h / 7))
+            r.put("emptyTap", panelDone() ?: JSONObject.NULL)
+            device.takeScreenshot(File(dir, "photo_empty_tap.png"))
+            // A line around the price, with the pencil on (T12-1): the area is read again and the price is selected.
+            device.findObject(By.res("pencil"))?.click()
+            val (top, bottom) = c.y - h / 10 to c.y + h * 8 / 100
+            device.swipe(arrayOf(Point(w / 10, top), Point(w * 9 / 10, top), Point(w * 9 / 10, bottom), Point(w / 10, bottom), Point(w / 10, top + 20)), 8)
+            Thread.sleep(300L)
+            device.takeScreenshot(File(dir, "photo_area_reading.png"))
+            r.put("areaRead", panelDone() ?: JSONObject.NULL)
+            device.takeScreenshot(File(dir, "photo_area_read.png"))
+            // Hold a still finger on the wall: the overlay hides while it is down (C10-3).
+            val ua = instr.uiAutomation
+            val t = android.os.SystemClock.uptimeMillis()
+            fun touch(action: Int, at: Long) = android.view.MotionEvent.obtain(t, at, action, w / 2f, maxOf(c.y - h / 4, h / 7).toFloat(), 0).also { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; ua.injectInputEvent(it, true); it.recycle() }
+            touch(android.view.MotionEvent.ACTION_DOWN, t)
+            // The accessibility tree can lag: wait for the dots to go while the finger is still down.
+            val hidden = device.wait(Until.gone(By.res(Pattern.compile("dot_[0-9]+"))), 3_000L) == true
+            r.put("dotsWhileHeld", if (hidden) 0 else device.findObjects(By.res(Pattern.compile("dot_[0-9]+"))).size)
+            device.takeScreenshot(File(dir, "photo_hold_original.png"))
+            touch(android.view.MotionEvent.ACTION_UP, android.os.SystemClock.uptimeMillis())
+            device.wait(Until.hasObject(By.res(Pattern.compile("dot_[0-9]+"))), 5_000L)
+            r.put("dotsAfterHold", device.findObjects(By.res(Pattern.compile("dot_[0-9]+"))).size)
+            device.takeScreenshot(File(dir, "photo_after_hold.png"))
+            // Two fingers zoom around a point above the price, so the dot moves down.
+            val before = device.findObject(By.res("dot_0"))?.visibleCenter
+            val cy = c.y - h * 5 / 100
+            device.findObject(UiSelector().packageName(SCAN_PKG)).performTwoPointerGesture(Point(w / 2 - 100, cy), Point(w / 2 + 100, cy), Point(w / 2 - 250, cy), Point(w / 2 + 250, cy), 40)
+            Thread.sleep(SETTLE_MS)
+            val after = device.findObject(By.res("dot_0"))?.visibleCenter
+            r.put("dotBeforeZoom", before?.toString() ?: JSONObject.NULL).put("dotAfterZoom", after?.toString() ?: JSONObject.NULL)
+            device.takeScreenshot(File(dir, "photo_zoomed.png"))
+            device.pressBack()
+            r.put("backAfterZoomGoesLive", device.wait(Until.findObject(By.res("shutter")), 5_000L) != null && device.currentPackageName == SCAN_PKG)
+            r.put("zoomMovedDot", before != null && after != null && after.y - before.y > 50)
+        } finally {
+            File(dir, "report-photo-tools.json").writeText(r.toString(2))
+            publish()
+        }
+        assertTrue("photo tools: $r", r.optBoolean("backGoesLive") && r.optString("dotState") == "Selected" && r.optString("emptyTap") == "No price in this area" &&
+            r.optString("areaRead").contains("4,99") && r.optBoolean("zoomMovedDot") && r.optBoolean("backAfterZoomGoesLive") &&
+            r.optInt("dotsWhileHeld", -1) == 0 && r.optInt("dotsAfterHold") > 0)
+    }
+
+    /** Settings: round always, fast photo reading, the read price on dots (C10-5, R34, N11-3). */
+    @Test
+    fun options_round_fast_dot_read() {
+        val r = JSONObject()
+        launch("02_cn_yuan_word.png")
+        device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
+        device.findObject(By.res("settings_button"))?.click()
+        listOf("rounding_ALWAYS", "photo_read_FAST", "switch_dot_read").forEach { tag ->
+            val o = device.wait(Until.findObject(By.res(tag)), 3_000L) ?: run { device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20); device.wait(Until.findObject(By.res(tag)), 5_000L) }
+            // A tap during the scroll can miss: tap again until it is checked.
+            repeat(3) { if (device.findObject(By.res(tag))?.isChecked != true) { device.findObject(By.res(tag))?.click(); Thread.sleep(600L) } }
+        }
+        device.takeScreenshot(File(dir, "options_settings.png"))
+        device.pressBack()
+        device.wait(Until.findObject(By.res("mode_DOTS")), 5_000L)?.click()
+        val dot = device.wait(Until.findObject(By.res("dot_0")), CHIP_WAIT)
+        Thread.sleep(SETTLE_MS)
+        device.takeScreenshot(File(dir, "options_dots_read_live.png"))
+        device.findObject(By.res("shutter"))?.click()
+        device.wait(Until.findObject(By.res("retake")), 15_000L)
+        val refining = device.wait(Until.hasObject(By.text("Looking for more prices…")), 3_000L) == true
+        panelDone()
+        val converted = device.findObject(By.res("panel_converted"))?.text
+        device.takeScreenshot(File(dir, "options_photo.png"))
+        r.put("dot", dot != null).put("refiningShown", refining).put("converted", converted ?: JSONObject.NULL)
+        File(dir, "report-options.json").writeText(r.toString(2))
+        publish()
+        assertTrue("options: $r", dot != null && !refining && converted != null && !Regex("[.,]\\d{2}\\s*€").containsMatchIn(converted))
     }
 
     private fun publish() {
