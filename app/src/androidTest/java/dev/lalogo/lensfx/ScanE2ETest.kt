@@ -225,46 +225,44 @@ class ScanE2ETest {
     /** Types into the focused field with the shell, so it works with any keyboard (some phones ignore `UiObject2.setText`). */
     private fun type(text: String) { device.executeShellCommand("input text $text"); Thread.sleep(800L) }
 
-    /** Top bar (docs/SCAN-FAILURES.md B6-1 to B6-11, E7-1 to E7-4): no source at home, the other side disabled in the sheet, a choice of CNY, then the swap. */
+    /** Top bar (docs/EXPRESSIVE-FAILURES.md S1 to S6): one pill, the picker with the side toggle, a choice of CNY, Auto again, and the home side. */
     @Test
-    fun top_bar_swap() {
+    fun top_bar_pill() {
         val r = JSONObject()
         launch("02_cn_yuan_word.png")
         device.wait(Until.findObject(By.res(Pattern.compile("chip_[0-9]+"))), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
-        val home = desc("bar_home").orEmpty().substringAfter(": ")
-        val first = JSONObject().put("source", desc("bar_source")).put("home", home).put("swapEnabled", device.findObject(By.res("bar_swap"))?.isEnabled ?: JSONObject.NULL)
-        device.takeScreenshot(File(dir, "topbar_first.png"))
+        r.put("pill", desc("bar_source")).put("noSwap", !device.hasObject(By.res("bar_swap"))).put("noHomeButton", !device.hasObject(By.res("bar_home")))
+        device.takeScreenshot(File(dir, "topbar_pill.png"))
         device.findObject(By.res("bar_source"))?.click()
-        val title = device.wait(Until.findObject(By.text("Currency of the prices")), 5_000L) != null
-        val homeRow = device.wait(Until.findObject(By.res("currency_top_$home")), 5_000L)
-        r.put("homeRowEnabled", homeRow?.isEnabled ?: JSONObject.NULL)
-        device.takeScreenshot(File(dir, "topbar_sheet.png"))
+        r.put("sideToggle", device.wait(Until.findObject(By.res("side_home")), 5_000L) != null)
         device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000L)?.click()
         type("CNY")
-        device.takeScreenshot(File(dir, "topbar_sheet_search.png"))
         device.wait(Until.findObject(By.res("currency_CNY")), 5_000L)?.click()
         Thread.sleep(SETTLE_MS)
+        r.put("chosen", desc("bar_source")?.contains("CNY") == true)
         device.findObject(By.res("bar_source"))?.click()
         device.wait(Until.findObject(By.res("currency_auto")), 5_000L)?.click()
         Thread.sleep(SETTLE_MS)
-        r.put("autoDetected", desc("bar_source")?.contains("detected") == true).put("autoSource", desc("bar_source") ?: JSONObject.NULL)
-        device.takeScreenshot(File(dir, "topbar_auto.png"))
-        val before = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc()).put("swapEnabled", device.findObject(By.res("bar_swap"))?.isEnabled ?: JSONObject.NULL)
-        device.takeScreenshot(File(dir, "topbar_before.png"))
-        device.findObject(By.res("bar_swap"))?.click()
-        Thread.sleep(120L)
-        device.takeScreenshot(File(dir, "topbar_swap_moving.png"))
+        r.put("autoDetected", desc("bar_source")?.contains("detected") == true)
+        device.findObject(By.res("bar_source"))?.click()
+        device.wait(Until.findObject(By.res("side_home")), 5_000L)?.click()
+        Thread.sleep(800L)
+        r.put("homeSideNoAuto", device.hasObject(By.res("currency_search")) && !device.hasObject(By.res("currency_auto")))
+        device.takeScreenshot(File(dir, "topbar_home_side.png"))
+        // Swap (W1, W2): the two codes of the pill change places.
+        val pair = Regex("""Prices in (\w+).*converted to (\w+)""")
+        val before = pair.find(desc("bar_source").orEmpty())?.destructured
+        device.findObject(By.res("side_swap"))?.click()
         Thread.sleep(SETTLE_MS)
-        val after = JSONObject().put("source", desc("bar_source")).put("home", desc("bar_home")).put("chip", chipDesc())
-        device.takeScreenshot(File(dir, "topbar_after.png"))
-        r.put("first", first).put("sheetTitle", title).put("before", before).put("after", after)
+        device.pressBack()
+        Thread.sleep(800L)
+        val after = pair.find(desc("bar_source").orEmpty())?.destructured
+        r.put("swapped", before != null && after != null && before.component1() == after.component2() && before.component2() == after.component1())
         File(dir, "report-topbar.json").writeText(r.toString(2))
         publish()
-        // The source always has a value and is never home (M8-6).
-        assertTrue("first: $r", first.optString("source").startsWith("Source currency: ") && first.optString("source") != "Source currency: $home" && first.opt("swapEnabled") == true)
-        assertTrue("sheet: $r", title && r.opt("homeRowEnabled") == false && before.optString("source").contains("CNY") && before.opt("swapEnabled") == true && r.optBoolean("autoDetected"))
-        assertTrue("swap: $r", after.optString("home").contains("CNY") && after.optString("source") == "Source currency: $home" && after.optString("chip").contains("about 128"))
+        assertTrue("pill: $r", r.optString("pill").startsWith("Prices in ") && r.optBoolean("noSwap") && r.optBoolean("noHomeButton"))
+        assertTrue("picker: $r", r.optBoolean("sideToggle") && r.optBoolean("chosen") && r.optBoolean("autoDetected") && r.optBoolean("homeSideNoAuto") && r.optBoolean("swapped"))
     }
 
     private fun chips() = device.findObjects(By.res(Pattern.compile("chip_[0-9]+"))).orEmpty()

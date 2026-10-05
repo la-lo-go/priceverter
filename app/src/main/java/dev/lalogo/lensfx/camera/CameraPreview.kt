@@ -103,6 +103,12 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
         val screen = runCatching { context.display.rotation }.getOrDefault(Surface.ROTATION_0) * 90
         return (sensor - screen + 360) % 360
     }
+    private var last = 0L
+
+    private val analyzer = ImageAnalysis.Analyzer { p ->
+        p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright(screenDegrees(it.imageInfo.rotationDegrees)).cropTo(viewAspect) } } }
+    }
+
     val controller = LifecycleCameraController(context).apply {
         setEnabledUseCases(LifecycleCameraController.IMAGE_CAPTURE or LifecycleCameraController.IMAGE_ANALYSIS)
         imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
@@ -111,10 +117,7 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
         setPreviewResolutionSelector(resolution(1920, 1440))
         imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
         imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
-        var last = 0L
-        setImageAnalysisAnalyzer(executor) { p ->
-            p.use { if (System.currentTimeMillis() - last >= MIN_FRAME_GAP_MS) { last = System.currentTimeMillis(); onFrame { it.upright(screenDegrees(it.imageInfo.rotationDegrees)).cropTo(viewAspect) } } }
-        }
+        setImageAnalysisAnalyzer(executor, analyzer)
         initializationFuture.addListener(
             {
                 val failure = runCatching { initializationFuture.get() }.exceptionOrNull()
@@ -124,6 +127,12 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
             ContextCompat.getMainExecutor(context),
         )
     }
+
+    /**
+     * Standby (docs/EXPRESSIVE-FAILURES.md H1 to H7): the preview keeps running, so the picture is there at once when the user comes back, but the
+     * frames are not analyzed. Main thread only.
+     */
+    fun analyze(on: Boolean) { if (on) controller.setImageAnalysisAnalyzer(executor, analyzer) else controller.clearImageAnalysisAnalyzer() }
 
     /** Takes one still. The caller must run on the main thread. */
     suspend fun capture(): Still = suspendCancellableCoroutine { c ->
@@ -152,9 +161,12 @@ fun rememberCameraSession(onFrame: (() -> Bitmap) -> Unit, onError: (String) -> 
     return session
 }
 
-/** Full-screen preview (FILL_CENTER) bound to the lifecycle owner. The overlay uses the same center crop. Unbinds when the screen leaves. */
+/**
+ * Full-screen preview (FILL_CENTER) bound to the lifecycle owner. The overlay uses the same center crop. Unbinds when the screen leaves.
+ * While [analyzing] is false the camera is in standby: the preview runs, the frames are not analyzed (H1 to H7).
+ */
 @Composable
-fun CameraPreview(modifier: Modifier, session: CameraSession) {
+fun CameraPreview(modifier: Modifier, session: CameraSession, analyzing: Boolean = true) {
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val view = remember(session) { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; controller = session.controller } }
@@ -162,5 +174,6 @@ fun CameraPreview(modifier: Modifier, session: CameraSession) {
         session.controller.bindToLifecycle(owner)
         onDispose { session.controller.unbind() }
     }
+    DisposableEffect(session, analyzing) { session.analyze(analyzing); onDispose {} }
     AndroidView({ view }, modifier.onSizeChanged { if (it.height > 0) session.viewAspect = it.width / it.height.toFloat() })
 }

@@ -232,7 +232,6 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
             // On Auto the detected currency is not marked: only the "Auto" row is selected (docs/EXPRESSIVE-FAILURES.md D4).
             selected = current.takeIf { which == HOME || settings.sourceCurrency != null },
             options = remember(rates, current) { ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted() },
-            suggested = remember(settings.homeCurrency, source) { listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source) },
             home = settings.homeCurrency,
             disabled = if (which == HOME) source else settings.homeCurrency,
             onSelect = { code ->
