@@ -124,7 +124,12 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun live() = _state.value.let { it.still == null && !it.capturing }
+    /** True while a currency picker is open on Auto: the app takes no new frame, so the detected currency does not change under the user (docs/EXPRESSIVE-FAILURES.md G1 to G6). */
+    @Volatile private var paused = false
+
+    fun pauseDetection(on: Boolean) { paused = on }
+
+    private fun live() = _state.value.let { it.still == null && !it.capturing } && !paused
 
     /** Camera path. Drops the frame when the last frame is still in OCR or the screen is not live (item 3, H4). The bitmap is made only for a frame that is taken. */
     fun submit(frame: () -> Bitmap) {
@@ -383,12 +388,11 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     fun toggleFavorite(code: String) { viewModelScope.launch { container.settingsRepository.toggleFavorite(code) } }
 
-    fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }
-
-    /** Top bar swap (T1 to T6): the source in use becomes home, and home becomes the chosen source. */
-    /** [shown] is the price currency in the top bar (chosen, detected or default, R15). */
+    /** The side toggle swap (W2, W3): [shown] is the prices currency in use (chosen, detected or default); it becomes home, and home becomes the chosen currency. */
     fun swap(shown: String) {
-        val s = settings.value
-        viewModelScope.launch { container.settingsRepository.setPair(shown, s.homeCurrency) }
+        val home = settings.value.homeCurrency
+        viewModelScope.launch { container.settingsRepository.setPair(shown, home) }
     }
+
+    fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }
 }

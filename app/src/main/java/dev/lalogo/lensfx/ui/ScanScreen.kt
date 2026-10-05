@@ -30,10 +30,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -101,6 +111,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -151,8 +162,10 @@ private const val HOME = "home"
 private const val PRICE = "price"
 private const val NOTICE_MS = 4_000L
 private const val INTRO_MS = 6_000L
-private val INTRO_TOP = 88.dp
+private val INTRO_TOP = 80.dp
 private val PANEL_ROW_MIN = 96.dp
+private val SIDE_HEIGHT = 60.dp
+private val SWAP_WIDTH = 56.dp
 private val SHUTTER_SIZE = 88.dp
 private val SHUTTER_ROUND = 44.dp
 private val SHUTTER_SQUARE = 26.dp
@@ -239,10 +252,12 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
     var introOpen by rememberSaveable { mutableStateOf(intro) }
     val closeIntro = { if (introOpen) { introOpen = false; vm.setIntroSeen() } }
     LaunchedEffect(picking) { if (picking != null) closeIntro() }
+    // On Auto, the detection waits while a picker is open (G1 to G4).
+    LaunchedEffect(picking != null && settings.sourceCurrency == null) { vm.pauseDetection(picking != null && settings.sourceCurrency == null) }
     CompositionLocalProvider(LocalRound provides settings.rounding.from) {
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = Color.Black) {
         Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
-            if (session != null) CameraPreview(Modifier.fillMaxSize(), session)
+            if (session != null) CameraPreview(Modifier.fillMaxSize(), session, analyzing = picking == null)
             // The photo hides the live camera everywhere, also under the panel and beside a fitted photo (M8-9).
             if (state.still != null) Box(Modifier.fillMaxSize().background(Color.Black))
             val tools = if (state.still == null) Modifier else Modifier.photoGestures(state.still, { pencil }, { zoom }, { zoom = it }, { path = it }, { original = it }) { r, size ->
@@ -265,7 +280,7 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
             // Photo tools float on the corner of the photo, above the panel (M3 Expressive).
             if (state.still != null) PhotoTools(pencil, { pencil = !pencil }, pickPhoto, vm::retake, Modifier.align(Alignment.BottomEnd).padding(bottom = photoBottom).safeDrawingPadding().padding(EDGE))
             if (introOpen) IntroHint(source, settings.homeCurrency, Modifier.align(Alignment.TopStart), closeIntro)
-            TopBar(source, detected != null, settings.homeCurrency, { picking = SOURCE }, { vm.swap(source) }, { picking = HOME }, settings.displayMode, vm::setMode, Modifier.align(Alignment.TopCenter))
+            TopBar(source, detected != null, settings.homeCurrency, { picking = SOURCE }, settings.displayMode, vm::setMode, Modifier.align(Alignment.TopCenter))
         }
     }
     }
@@ -276,7 +291,6 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
             // On Auto the detected currency is not marked: only the "Auto" row is selected (docs/EXPRESSIVE-FAILURES.md D4).
             selected = current.takeIf { which == HOME || settings.sourceCurrency != null },
             options = remember(rates, current) { ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted() },
-            suggested = remember(settings.homeCurrency, source) { listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source) },
             home = settings.homeCurrency,
             disabled = if (which == HOME) source else settings.homeCurrency,
             autoSelected = settings.sourceCurrency == null,
@@ -284,6 +298,7 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
             recent = settings.recent,
             favorites = settings.favorites,
             onFavorite = vm::toggleFavorite,
+            header = { SideToggle(which, source, settings.homeCurrency, detected != null, { picking = it }) { vm.swap(source) } },
             onSelect = { code -> picking = null; if (which == HOME) vm.setHome(code) else vm.setSource(code) },
             onDismiss = { picking = null },
         )
@@ -703,6 +718,46 @@ private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSe
         // The sensitivity on the photo, with its title: a change filters the photo prices again at once (Q7-1, T12-5).
         Text(stringResource(R.string.settings_sensitivity), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SensitivityGroup(sensitivity, Modifier.fillMaxWidth(), onSensitivity)
+        }
+    }
+}
+
+/** The two sides of the picker with a swap button between them. Each side shows its caption and its current code (S3, S4, U1 to U5, W1 to W7). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SideToggle(side: String, source: String, home: String, detected: Boolean, onSide: (String) -> Unit, onSwap: () -> Unit) {
+    val prices = stringResource(R.string.bar_caption_prices)
+    val homeWord = stringResource(R.string.bar_caption_home)
+    val swapLabel = stringResource(R.string.side_swap)
+    val colors = surfaceToggleColors()
+    // Each swap tap turns the icon half a turn and slides the codes to each other's place (X1, X2).
+    var turns by remember { mutableIntStateOf(0) }
+    val angle by animateFloatAsState(turns * 180f, label = "side_swap_turn")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        listOf(SOURCE, null, HOME).forEachIndexed { i, which ->
+            val name = if (which == HOME) homeWord else prices
+            val code = if (which == HOME) home else source
+            if (which == null) ToggleButton(
+                false, { turns++; onSwap() }, Modifier.width(SWAP_WIDTH).height(SIDE_HEIGHT).testTag("side_swap").semantics { contentDescription = swapLabel },
+                shapes = connectedShapes(i, 3), colors = colors, contentPadding = PaddingValues(0.dp),
+            ) { Icon(painterResource(R.drawable.ic_swap), null, Modifier.rotate(angle).clearAndSetSemantics {}) }
+            else ToggleButton(
+                side == which, { onSide(which) }, Modifier.weight(1f).height(SIDE_HEIGHT).testTag("side_$which").semantics { role = Role.RadioButton; contentDescription = "$name: $code" },
+                shapes = connectedShapes(i, 3), colors = colors, contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (which == SOURCE && detected) Icon(painterResource(R.drawable.ic_auto), null, Modifier.size(12.dp))
+                        Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    // The prices code comes in from the right, the home code from the left: they cross (X1, X4, X5).
+                    val dir = if (which == HOME) -1 else 1
+                    AnimatedContent(
+                        code, Modifier.clipToBounds(), label = "side_code",
+                        transitionSpec = { (slideInHorizontally { it * dir } + fadeIn()) togetherWith (slideOutHorizontally { -it * dir } + fadeOut()) },
+                    ) { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                }
+            }
         }
     }
 }

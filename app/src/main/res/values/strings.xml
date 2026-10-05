@@ -14,7 +14,6 @@
     <string name="source_from_location">from your location (%1$s)</string>
     <string name="source_not_set">choose the currency of the prices</string>
     <string name="notice_country">Prices in %1$s (%2$s)</string>
-    <string name="picker_suggested">Suggested</string>
     <string name="picker_all">All currencies</string>
     <string name="settings_offline">Force offline</string>
     <string name="settings_offline_hint">Use saved rates. Do not use the network.</string>
@@ -71,9 +70,6 @@
     <string name="check_differs">Photo differs: %1$s</string>
     <string name="action_gallery">Choose photo</string>
     <string name="hint_point">Point at a price tag</string>
-    <string name="bar_source">Source currency: %1$s</string>
-    <string name="bar_home">Home currency: %1$s</string>
-    <string name="bar_swap">Swap source and home currency</string>
     <string name="scan_no_area">No price in this area</string>
     <string name="group_detection">Detection</string>
     <string name="settings_sensitivity">Sensitivity</string>
@@ -90,9 +86,13 @@
     <string name="picker_home">Home</string>
     <string name="picker_clear">Clear search</string>
     <string name="picker_title_source">Currency of the prices</string>
+    <string name="bar_pill">Prices in %1$s, converted to %2$s. Change currency</string>
+    <string name="bar_pill_detected">Prices in %1$s, detected on the tags, converted to %2$s. Change currency</string>
+    <string name="picker_taken">Used in %1$s</string>
+    <string name="side_swap">Swap prices and home currency</string>
+    <string name="side_description">%1$s: %2$s</string>
     <string name="bar_caption_prices">Prices</string>
     <string name="bar_caption_home">Home</string>
-    <string name="bar_caption_detected">Detected</string>
     <string name="mode_to_replace">Replace prices in place</string>
     <string name="intro_hint">Prices in %1$s show in %2$s. Tap a currency here to change it.</string>
     <string name="panel_suggest">Try drawing around the price with the finger button.</string>
@@ -109,7 +109,6 @@
     <string name="settings_photo_read">Photo reading</string>
     <string name="photo_read_fast">Fast</string>
     <string name="photo_read_detailed">Detailed</string>
-    <string name="bar_source_detected">Source currency: %1$s, detected on the tags</string>
     <string name="settings_dot_read">Show the read price on dots</string>
     <string name="settings_dot_read_hint">The label under a dot shows the home price, then the read price in brackets</string>
     <string name="picker_recent">Recent</string>

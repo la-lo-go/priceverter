@@ -104,9 +104,92 @@ Scope: favorite currencies in the picker, the start hint with an arrow (it repla
 | # | Failure | Result |
 |---|---|---|
 | D1 | The source list opens. | The "Auto" row is the first row under the "All currencies" header. It is not above the favorites. |
-| D2 | The user scrolls the list. | The "All currencies" header and the "Auto" row stay at the top of the list while the currencies move under them. |
+| D2 | The user scrolls the list. | The "All currencies" header and the "Auto" row scroll with the list. They do not stay at the top. |
 | D3 | The search text is not empty. | The header and the "Auto" row are hidden. The result list is plain. |
 | D4 | The source is on Auto and a currency is detected. | Only the "Auto" row is selected. The detected currency shows in "Suggested" and in the list with no selected mark. |
 | D5 | The user chose the source. | That currency is selected. The "Auto" row is not. |
 | D6 | The home list opens. | There is no "Auto" row. The home currency is selected. |
 | D7 | There is no suggestion and no "Auto" row (home list, empty favorites). | The list shows the currencies with no header, as before. |
+
+## Detection pauses while the picker is open (G)
+
+| # | Failure | Result |
+|---|---|---|
+| G1 | The source is on Auto and a currency picker opens. | The app stops the detection: it takes no new camera frame. The detected currency and the chips do not change while the picker is open. |
+| G2 | The picker closes (pick, Back, tap outside, swipe down). | The detection starts again with the next camera frame. |
+| G3 | The user chose the source. | The detection does not pause. There is nothing to guess. |
+| G4 | The screen rotates or the process restarts with the picker open. | The pause starts again when the screen composes, because the open picker is saved. |
+| G5 | The picker opens on a photo. | There is no live detection to pause. Retake after the picker closed shows the live camera. |
+| G6 | A frame is in OCR when the picker opens. | The frame ends and its result is dropped. The top bar does not change. |
+
+## One pill and one picker (S)
+
+| # | Failure | Result |
+|---|---|---|
+| S1 | The scan screen opens. | The top bar has one pill with the price code, an arrow and the home code ("CNY → EUR"), and the mode group. No swap button, no home button. |
+| S2 | The user taps the pill. | One picker opens on the "Prices" side. |
+| S3 | The user switches the side to "Home" in the picker. | The sheet stays open. The title, the selected row and the disabled row change. There is no "Auto" row on the home side. The detection stays paused. |
+| S4 | The user switches back to "Prices". | The list shows the "Auto" row again. The text in the search field is kept. |
+| S5 | The picker would make both sides the same code. | The row of the other side is disabled, as before. |
+| S6 | The currency is detected. | The pill shows the sparkle icon. TalkBack says "detected on the tags". |
+| S7 | The font scale is large or the codes are long. | The pill keeps one line and shrinks to its content. It does not cover the mode group. |
+| S8 | The list has "Recent" and "Favorites". | They stay. The "Suggested" section is removed. "Auto" is the first row of "All currencies". The "All currencies" header shows when any other section or the "Auto" row shows. |
+| S9 | The start hint shows. | Its arrow points to the pill. |
+| S10 | The swap code. | It is removed (no `swap`, no `setPair`). A saved pair of currencies is not changed. |
+
+## Side toggle shows the codes (U)
+
+| # | Failure | Result |
+|---|---|---|
+| U1 | The picker opens. | Each side of the toggle shows its caption and its current code: "Prices CNY" and "Home EUR". |
+| U2 | The currency of the prices is detected. | The "Prices" side shows the sparkle icon before its caption. |
+| U3 | The user picks a code on one side. | The picker closes. The next time it opens, the side shows the new code. |
+| U4 | TalkBack reads a side. | It reads the caption and the code ("Prices: CNY"). It does not read the icon. |
+| U5 | The font scale is large. | The two sides keep the same height and the same width. The text does not clip. |
+
+## Disabled row says why (V)
+
+| # | Failure | Result |
+|---|---|---|
+| V1 | A code is already the currency of the other side. | The row is dimmed, and a small label next to the code says where it is used: "Used in Home" or "Used in Prices". The label is not dimmed. |
+| V2 | The code is the selected one of this side (for example the home code on the Home side). | It has no label. It is the selected row. |
+| V3 | The user taps the disabled row. | Nothing happens. The star still works. |
+| V4 | TalkBack reads the disabled row. | It reads the code, the name and the state "Used in Home" or "Used in Prices". |
+| V5 | The font scale is large. | The code and the label keep one line each. The name line ends with an ellipsis. Nothing overlaps. |
+
+## Swap button in the side toggle (W)
+
+| # | Failure | Result |
+|---|---|---|
+| W1 | The picker opens. | The side toggle has three connected buttons: Prices, a swap button and Home. The swap button has the swap icon and no text. |
+| W2 | The user taps the swap button. | The code of the prices side becomes home, and the old home becomes the chosen currency of the prices (one saved edit, so no screen sees half a pair). The picker stays open and the codes in the toggle change. |
+| W3 | The prices currency is detected (Auto). | The detected code becomes home. The old home becomes the chosen currency of the prices. Auto is off. |
+| W4 | The user taps the swap button two times. | The two currencies come back to their first values (the prices currency is now a chosen one, not Auto). |
+| W5 | The saved write fails. | Nothing changes. No crash. |
+| W6 | TalkBack reads the button. | "Swap prices and home currency". The button is not a side: it is never selected. |
+| W7 | The font scale is large. | The two sides keep the same width. The swap button keeps 56 dp. |
+
+## Swap animation (X)
+
+| # | Failure | Result |
+|---|---|---|
+| X1 | The user taps the swap button. | The swap icon turns 180 degrees. The two codes slide to each other's place and fade (about 300 ms). |
+| X2 | The user taps two times fast. | Each tap turns the icon again. The codes end on the right values. No crash, no stuck frame. |
+| X3 | The animation scale is 0. | There is no motion. The final codes show. |
+| X4 | A code slides out of its button. | The code is cut at the edge of its button. It does not draw over the other buttons. |
+| X5 | The user picks a side (no swap). | The codes do not move. Only the swap changes them with the slide. |
+
+## Camera in standby while the picker is open (H)
+
+Measured on the phone before the change: with the picker open, the app used about 225 % CPU and the camera provider about 100 %. CameraX still converted each 1920 x 1440 frame to RGBA, even when the app dropped it. A full unbind saved the CPU but the picture came back late.
+
+| # | Failure | Result |
+|---|---|---|
+| H1 | A currency picker opens on the live camera. | The camera goes to standby: the preview keeps running, the frame analysis stops (no analyzer, no RGBA work). The CPU of the app drops. |
+| H2 | The picker closes (pick, Back, tap outside, swipe down). | The analysis starts again with the next frame. The preview was never off, so there is no black frame and no flash. |
+| H3 | The user taps the shutter just after the picker closes. | No crash. The capture works, because the camera is still bound. |
+| H4 | The screen rotates or the process restarts with the picker open. | The analysis stays off until the picker closes. It starts one time. |
+| H5 | The picker opens on a photo (still). | There is no live camera to put in standby. Nothing changes. |
+| H6 | The user opens and closes the picker fast many times. | Each close sets the analyzer, each open clears it. No leak, no crash, no lost preview. |
+| H7 | The detection pause (G). | It stays. With no analyzer there is no frame, so the pause is a second guard. |
+| H8 | The standby saves too little CPU. | The measure after the change is written in the answer. If the saving is small, the next step is a lower preview frame rate in standby. |

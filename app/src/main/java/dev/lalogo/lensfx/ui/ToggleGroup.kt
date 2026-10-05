@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Colors on the camera picture: solid Material containers (no dark pill), primary when checked. */
@@ -78,6 +79,7 @@ fun <T> ToggleGroup(
     colors: ToggleButtonColors,
     modifier: Modifier = Modifier,
     weighted: Boolean = false,
+    height: Dp = 48.dp,
     tooltip: Boolean = false,
     content: @Composable RowScope.(T) -> Unit,
 ) = Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
@@ -86,18 +88,18 @@ fun <T> ToggleGroup(
         val m = (if (weighted) Modifier.weight(1f) else Modifier)
         // A long press shows the name of an icon-only button (docs/SCAN-FAILURES.md T12-4).
         if (tooltip) TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below), { PlainTooltip { Text(name) } }, rememberTooltipState()) {
-            Toggle(option, options, i, selected, onSelect, tag, name, colors, Modifier, content)
-        } else Toggle(option, options, i, selected, onSelect, tag, name, colors, m, content)
+            Toggle(option, options, i, selected, onSelect, tag, name, colors, Modifier, height, content)
+        } else Toggle(option, options, i, selected, onSelect, tag, name, colors, m, height, content)
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T> Toggle(option: T, options: List<T>, i: Int, selected: T, onSelect: (T) -> Unit, tag: (T) -> String, name: String, colors: ToggleButtonColors, m: Modifier, content: @Composable RowScope.(T) -> Unit) {
+private fun <T> Toggle(option: T, options: List<T>, i: Int, selected: T, onSelect: (T) -> Unit, tag: (T) -> String, name: String, colors: ToggleButtonColors, m: Modifier, height: Dp, content: @Composable RowScope.(T) -> Unit) {
     ToggleButton(
         checked = option == selected,
         onCheckedChange = { onSelect(option) },
-        modifier = m.height(48.dp).testTag(tag(option)).semantics { role = Role.RadioButton; contentDescription = name },
+        modifier = m.height(height).testTag(tag(option)).semantics { role = Role.RadioButton; contentDescription = name },
         shapes = connectedShapes(i, options.size),
         colors = colors,
         contentPadding = PaddingValues(horizontal = 12.dp),

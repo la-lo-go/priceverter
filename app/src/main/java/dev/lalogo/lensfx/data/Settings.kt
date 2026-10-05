@@ -108,7 +108,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
 
     suspend fun setSource(code: String?) = write { p -> code?.let { p[source] = it; p.addRecent(it) } ?: p.remove(source) }
 
-    /** Swap: home and source in one edit, so no screen sees a half-written pair (docs/SCAN-FAILURES.md B6-9). */
+    /** Swap: home and source in one edit, so no screen sees a half-written pair (docs/EXPRESSIVE-FAILURES.md W2, W5). */
     suspend fun setPair(newHome: String, newSource: String) = write { it[home] = newHome; it[source] = newSource }
 
     /** The read price in brackets after the home price on dots (N11-3). */
