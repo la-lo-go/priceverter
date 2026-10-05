@@ -23,7 +23,6 @@ import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -31,8 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
@@ -96,10 +93,6 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
     /** Width / height of the preview view. The frames and the still are cropped to it, so the OCR reads only what the user sees (G-R3). */
     @Volatile var viewAspect = 0f
 
-    /** Light state. It lives here, not in the bottom bar, so it stays true when the bar leaves the screen (T-L1). */
-    var torchOn by mutableStateOf(false)
-        private set
-
     /**
      * Rotation that turns the sensor image like the screen (O1). The controller sets the use-case rotation from the motion sensor, and that
      * sensor jumps between 90 and 270 degrees when the phone points down at a shelf or a table. The screen rotation does not jump, and it is
@@ -143,19 +136,12 @@ class CameraSession(private val context: Context, onFrame: (() -> Bitmap) -> Uni
         )
     }
 
-    /** True when the bound camera has a flash unit. A Compose state, set when the controller reports the torch state after the bind (M8-5). */
-    var hasTorch by mutableStateOf(false)
-        private set
-
-    // The torch state comes when a camera is bound. Main thread: it is also the safe place to read the sensor orientation.
-    private val bound = Observer<Int> { hasTorch = controller.cameraInfo?.also { sensorDegrees = it.sensorRotationDegrees }?.hasFlashUnit() == true }
+    // The torch state changes when a camera is bound. Main thread: it is also the safe place to read the sensor orientation.
+    private val bound = Observer<Int> { controller.cameraInfo?.let { sensorDegrees = it.sensorRotationDegrees } }
 
     init { controller.torchState.observeForever(bound) }
 
-    /** Main thread only. */
-    fun torch(on: Boolean) { torchOn = on; controller.enableTorch(on) }
-
-    fun close() { torch(false); controller.torchState.removeObserver(bound); controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
+    fun close() { controller.torchState.removeObserver(bound); controller.clearImageAnalysisAnalyzer(); executor.shutdown() }
 }
 
 @Composable
@@ -174,10 +160,7 @@ fun CameraPreview(modifier: Modifier, session: CameraSession) {
     val view = remember(session) { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; controller = session.controller } }
     DisposableEffect(owner, session) {
         session.controller.bindToLifecycle(owner)
-        // The camera turns the light off when the screen stops. Keep the button state true to the hardware (G-R4).
-        val stop = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) session.torch(false) }
-        owner.lifecycle.addObserver(stop)
-        onDispose { owner.lifecycle.removeObserver(stop); session.controller.unbind() }
+        onDispose { session.controller.unbind() }
     }
     AndroidView({ view }, modifier.onSizeChanged { if (it.height > 0) session.viewAspect = it.width / it.height.toFloat() })
 }

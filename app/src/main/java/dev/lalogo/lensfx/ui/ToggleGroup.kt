@@ -18,9 +18,13 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -28,13 +32,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/** Colors on the camera picture, on a dark pill: clear, white when checked. */
+/** Colors on the camera picture: solid Material containers (no dark pill), primary when checked. */
 @Composable
 fun overlayToggleColors() = ToggleButtonDefaults.colors(
-    containerColor = Color.Transparent,
-    contentColor = Color.White,
-    checkedContainerColor = Color.White,
-    checkedContentColor = Color.Black,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    checkedContainerColor = MaterialTheme.colorScheme.primary,
+    checkedContentColor = MaterialTheme.colorScheme.onPrimary,
 )
 
 /** Colors on a surface (panel, settings), like the sort selector of Passtick. */
@@ -45,6 +49,19 @@ fun surfaceToggleColors() = ToggleButtonDefaults.colors(
     checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
     checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
 )
+
+/** Shapes of button [i] of [n] in a connected group: round outer ends, squared inner sides with rounded corners. The same shape at rest, pressed and checked: the size never changes. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun connectedShapes(i: Int, n: Int) = when (i) {
+    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+    n - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+}.let { ToggleButtonShapes(it.shape, it.shape, it.shape) }
+
+/** The solid container behind a group of buttons on the camera picture. */
+@Composable
+fun Modifier.groupBacking() = clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp)
 
 /**
  * One choice of [options]: Material 3 connected toggle buttons, 48 dp high (docs/SCAN-FAILURES.md E7-4). Each button is a radio button for
@@ -81,11 +98,7 @@ private fun <T> Toggle(option: T, options: List<T>, i: Int, selected: T, onSelec
         checked = option == selected,
         onCheckedChange = { onSelect(option) },
         modifier = m.height(48.dp).testTag(tag(option)).semantics { role = Role.RadioButton; contentDescription = name },
-        shapes = when (i) {
-            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-        },
+        shapes = connectedShapes(i, options.size),
         colors = colors,
         contentPadding = PaddingValues(horizontal = 12.dp),
     ) { content(option) }

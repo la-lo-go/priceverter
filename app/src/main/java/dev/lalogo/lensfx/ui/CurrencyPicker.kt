@@ -1,7 +1,17 @@
 package dev.lalogo.lensfx.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -54,6 +64,10 @@ import java.util.Currency
 import java.util.Locale
 
 private const val DISABLED_ALPHA = 0.38f
+private val ROW_HEIGHT = 64.dp
+
+/** A code with no country (ANG, XOF) shows a globe, so the flag column is the same in every row (C1). */
+private const val NO_FLAG = "\uD83C\uDF10"
 private val MARKS = Regex("\\p{M}+")
 private const val REGIONAL_A = 0x1F1E6
 
@@ -74,22 +88,27 @@ private fun countryName(code: String) = regionOf(code)?.let { runCatching { Loca
 
 fun currencyLabel(code: String): String = currencyOrNull(code)?.let { "$code · ${it.displayName}" } ?: code
 
+/** What the list shows for one code. It is built one time and kept: a row does not ask `Currency` or `Locale` again (docs/EXPRESSIVE-FAILURES.md C5). */
+private class Info(val flag: String, val name: String, val key: String)
+
+private val INFO = ConcurrentHashMap<String, Info>()
+
+private fun info(code: String) = INFO.getOrPut(code) {
+    val c = currencyOrNull(code)
+    Info(flagOf(code).ifEmpty { NO_FLAG }, c?.displayName ?: code, fold(listOf(code, c?.displayName.orEmpty(), c?.symbol.orEmpty(), countryName(code)).joinToString(" ")))
+}
+
 /** Case and accent free search over the code, the currency name, the symbol and the country name (A4). */
 fun filterCurrencies(options: List<String>, query: String): List<String> =
-    fold(query.trim()).let { q ->
-        options.distinct().filter { code ->
-            val c = currencyOrNull(code)
-            listOf(code, c?.displayName.orEmpty(), c?.symbol.orEmpty(), countryName(code)).any { fold(it).contains(q) }
-        }
-    }
+    fold(query.trim()).let { q -> options.distinct().filter { info(it).key.contains(q) } }
 
 /**
  * Searchable currency sheet. No "Auto" row (A1): the user picks one real currency. [suggested] (location, home, current) comes first when the
- * search is empty (A6). Rows show the flag, the code, the name and the symbol. The [home] row says "Home", the [location] row says "Location".
+ * search is empty (A6). Every row shows the flag, the code, the name and the star, and nothing else (docs/EXPRESSIVE-FAILURES.md C1).
  * The [disabled] row is the code of the other side: it cannot be picked, so the two sides never get equal (E7-1)
  * (H5-1 to H5-4). The sheet has a fixed full height and a [title], so it does not move when the list gets shorter (docs/SCAN-FAILURES.md B6-1 to B6-5).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun CurrencyPicker(
     title: String,
@@ -97,24 +116,29 @@ fun CurrencyPicker(
     options: List<String>,
     suggested: List<String>,
     home: String,
-    location: String?,
     disabled: String?,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
     autoSelected: Boolean = false,
     onAuto: (() -> Unit)? = null,
     recent: List<String> = emptyList(),
+    favorites: List<String> = emptyList(),
+    onFavorite: (String) -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val shown = filterCurrencies(options, query)
-    val recents = if (query.isBlank()) recent.filter { it in options } else emptyList()
-    val top = if (query.isBlank()) suggested.distinct().filter { it in options && it !in recents } else emptyList()
+    val shown = remember(options, query) { filterCurrencies(options, query) }
+    val optionSet = remember(options) { options.toHashSet() }
+    // Favorites are the first section; the code shows once (docs/EXPRESSIVE-FAILURES.md F5 to F7).
+    val favs = if (query.isBlank()) favorites.filter { it in optionSet } else emptyList()
+    val recents = if (query.isBlank()) recent.filter { it in optionSet && it !in favs } else emptyList()
+    val top = if (query.isBlank()) suggested.distinct().filter { it in optionSet && it !in recents && it !in favs } else emptyList()
     val listState = rememberLazyListState()
     LaunchedEffect(query) { listState.scrollToItem(0) }
     val homeWord = stringResource(R.string.picker_home)
-    val locationWord = stringResource(R.string.picker_location)
     val pricesWord = stringResource(R.string.bar_caption_prices)
-    fun tagOf(code: String) = homeWord.takeIf { code == home } ?: pricesWord.takeIf { code == disabled } ?: locationWord.takeIf { code == location }
+    // Only a disabled row has a role for TalkBack ("Home", "Prices"); it is not drawn (C3).
+    fun roleOf(code: String) = homeWord.takeIf { code == home } ?: pricesWord.takeIf { code == disabled }
+    @Composable fun row(code: String, tag: String) = PickerRow(code, code == selected, code != disabled, roleOf(code), tag, code in favorites, { onFavorite(code) }) { onSelect(code) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // Full height: square corners, so no camera shows at the top; the handle sits below the status bar (T12-9).
@@ -135,32 +159,54 @@ fun CurrencyPicker(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("currency_search"),
             )
             LazyColumn(state = listState, modifier = Modifier.weight(1f).testTag("currency_picker")) {
-                // The detected currency comes back with this row (docs/SCAN-FAILURES.md C10-6).
-                if (onAuto != null && query.isBlank()) item(key = "auto") { AutoRow(autoSelected, onAuto) }
+                if (favs.isNotEmpty()) {
+                    header(R.string.picker_favorites)
+                    items(favs, key = { "fav_$it" }) { code -> row(code, "currency_fav_$code") }
+                }
                 if (recents.isNotEmpty()) {
                     header(R.string.picker_recent)
-                    items(recents, key = { "recent_$it" }) { code -> PickerRow(code, code == selected, code != disabled, tagOf(code), "currency_recent_$code") { onSelect(code) } }
+                    items(recents, key = { "recent_$it" }) { code -> row(code, "currency_recent_$code") }
                 }
                 if (top.isNotEmpty()) {
                     header(R.string.picker_suggested)
-                    items(top, key = { "top_$it" }) { code -> PickerRow(code, code == selected, code != disabled, tagOf(code), "currency_top_$code") { onSelect(code) } }
-                    header(R.string.picker_all)
+                    items(top, key = { "top_$it" }) { code -> row(code, "currency_top_$code") }
                 }
-                items(shown, key = { it }) { code -> PickerRow(code, code == selected, code != disabled, tagOf(code), "currency_$code") { onSelect(code) } }
+                // The header and the "Auto" row stay at the top while the list scrolls under them (D1 to D3). The detected currency comes back with "Auto" (C10-6).
+                if (query.isBlank() && (onAuto != null || top.isNotEmpty())) stickyHeader(key = "h_all") {
+                    Column(Modifier.background(BottomSheetDefaults.ContainerColor)) {
+                        HeaderText(R.string.picker_all)
+                        if (onAuto != null) AutoRow(autoSelected, onAuto)
+                    }
+                }
+                items(shown, key = { it }) { code -> row(code, "currency_$code") }
                 if (shown.isEmpty()) item { Text(stringResource(R.string.picker_none), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
             }
         }
     }
 }
 
+/** One row of the list: a leading picture, two lines and an end slot. Every row has the same parts and the same height (C1, C2). */
+@Composable
+private fun ListRow(selected: Boolean, enabled: Boolean, tag: String, role: String?, onClick: () -> Unit, lead: @Composable () -> Unit, title: String, subtitle: String, end: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(ROW_HEIGHT).clip(MaterialTheme.shapes.small)
+        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).alpha(if (enabled) 1f else DISABLED_ALPHA)
+        .selectable(selected, enabled, Role.RadioButton, onClick = onClick).testTag(tag).semantics { role?.let { stateDescription = it } }.padding(start = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(Modifier.width(40.dp).clearAndSetSemantics {}, contentAlignment = Alignment.CenterStart) { lead() }
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    end()
+}
+
 /** "Detect automatically": no chosen source; the currency on the tags, else the location (C10-6). */
 @Composable
-private fun AutoRow(isSelected: Boolean, onClick: () -> Unit) = ListItem(
-    headlineContent = { Text(stringResource(R.string.picker_auto), fontWeight = FontWeight.Bold) },
-    supportingContent = { Text(stringResource(R.string.picker_auto_hint)) },
-    trailingContent = { if (isSelected) Text("✓", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
-    colors = ListItemDefaults.colors(containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
-    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).clip(MaterialTheme.shapes.small).selectable(isSelected, role = Role.RadioButton, onClick = onClick).testTag("currency_auto"),
+private fun AutoRow(isSelected: Boolean, onClick: () -> Unit) = ListRow(
+    isSelected, true, "currency_auto", null, onClick,
+    { Icon(painterResource(R.drawable.ic_auto), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary) },
+    stringResource(R.string.picker_auto), stringResource(R.string.picker_auto_hint), {},
 )
 
 /** 48 dp clear target in the search field (B6-5). */
@@ -172,7 +218,10 @@ private fun ClearButton(onClick: () -> Unit) {
     }
 }
 
-private fun LazyListScope.header(title: Int) = item(key = "h_$title") {
+private fun LazyListScope.header(title: Int) = item(key = "h_$title") { HeaderText(title) }
+
+@Composable
+private fun HeaderText(title: Int) {
     Text(
         stringResource(title),
         Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
@@ -181,25 +230,18 @@ private fun LazyListScope.header(title: Int) = item(key = "h_$title") {
     )
 }
 
-/** Flag, code (bold), name below, symbol at the end. The selected row has a filled background and a check mark. */
+/** Flag, code and currency name, then the star (C1). The selected row has the selected background. */
 @Composable
-private fun PickerRow(code: String, isSelected: Boolean, enabled: Boolean, note: String?, tag: String, onClick: () -> Unit) {
-    val c = currencyOrNull(code)
-    ListItem(
-        leadingContent = { Text(flagOf(code), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clearAndSetSemantics {}) },
-        headlineContent = { Text(note?.let { "$code · $it" } ?: code, fontWeight = FontWeight.Bold) },
-        supportingContent = c?.let { cur ->
-            // The country only when the currency name does not hold it already ("US Dollar · United States", not "UAE Dirham · UAE").
-            { Text(listOf(cur.displayName, countryName(code).takeUnless { n -> cur.displayName.contains(n, ignoreCase = true) }.orEmpty()).filter(String::isNotBlank).joinToString(" · ")) }
-        },
-        trailingContent = {
-            Text(
-                listOfNotNull(c?.symbol?.takeIf { it != code }, "✓".takeIf { isSelected }).joinToString("  "),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else null,
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
-        modifier = Modifier.padding(horizontal = 12.dp).clip(MaterialTheme.shapes.small).alpha(if (enabled) 1f else DISABLED_ALPHA).selectable(isSelected, enabled, Role.RadioButton, onClick = onClick).testTag(tag),
-    )
+private fun PickerRow(code: String, isSelected: Boolean, enabled: Boolean, role: String?, tag: String, favorite: Boolean, onFavorite: () -> Unit, onClick: () -> Unit) {
+    val i = info(code)
+    // A 48 dp star; it works also on a disabled row (F4, F9).
+    val starLabel = stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add, code)
+    ListRow(
+        isSelected, enabled, tag, role, onClick,
+        { Text(i.flag, style = MaterialTheme.typography.headlineSmall) }, code, i.name,
+    ) {
+        IconButton(onFavorite, Modifier.size(ROW_HEIGHT).testTag("fav_$code").semantics { contentDescription = starLabel }) {
+            Icon(painterResource(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline), null, Modifier.clearAndSetSemantics {}, tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

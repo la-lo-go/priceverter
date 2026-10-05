@@ -9,10 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,14 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -54,7 +55,10 @@ import dev.lalogo.lensfx.data.DisplayMode
 
 internal const val BAR_SCRIM = 0.65f
 internal val MIN_TOUCH = 48.dp
-private const val COMPACT_FONT = 1.5f
+
+/** The same margin on the top, left and right edges of every floating control (docs/EXPRESSIVE-FAILURES.md T5). */
+internal val EDGE = 16.dp
+internal const val COMPACT_FONT = 1.5f
 private const val SWAP_SLIDE_MS = 1_000L
 private val MODE_ICONS = mapOf(DisplayMode.REPLACE to R.drawable.ic_translate, DisplayMode.DOTS to R.drawable.ic_dots)
 private val MODE_LABELS = mapOf(DisplayMode.REPLACE to R.string.mode_to_replace, DisplayMode.DOTS to R.string.mode_to_dots)
@@ -66,17 +70,20 @@ private fun AnimatedContentTransitionScope<String>.move(swapped: Boolean, fromRi
     return (slideInHorizontally { it * dir } + fadeIn()) togetherWith (slideOutHorizontally { it * dir } + fadeOut())
 }
 
-/** One side of the pair: a small caption and the code (no flag, E7-3). */
+/** One side of the pair: a small caption and the code (no flag, E7-3). A tonal button in the connected group; [shape] squares the side that touches the swap button. */
 @Composable
-private fun Side(code: String, caption: String, description: String, tag: String, compact: Boolean, slide: () -> Boolean, fromRight: Boolean, onClick: () -> Unit) = Column(
-    Modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).clip(RoundedCornerShape(24.dp))
-        .clickable(role = Role.Button, onClick = onClick).testTag(tag).semantics { contentDescription = description }.padding(horizontal = 12.dp, vertical = 4.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
+private fun Side(code: String, caption: String, description: String, tag: String, compact: Boolean, slide: () -> Boolean, fromRight: Boolean, shape: Shape, auto: Boolean, onClick: () -> Unit) = FilledTonalButton(
+    onClick, Modifier.fillMaxHeight().sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).testTag(tag).semantics { contentDescription = description },
+    shape = shape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
 ) {
-    if (!compact) Text(caption, Modifier.clearAndSetSemantics {}, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-    AnimatedContent(code, transitionSpec = { move(slide(), fromRight) }, label = tag) { c ->
-        Text(c, Modifier.clearAndSetSemantics {}, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (auto) Icon(painterResource(R.drawable.ic_auto), null, Modifier.size(12.dp).clearAndSetSemantics {})
+            Text(caption, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+        AnimatedContent(code, transitionSpec = { move(slide(), fromRight) }, label = tag) { c ->
+            Text(c, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -94,23 +101,21 @@ fun TopBar(source: String, detected: Boolean, home: String, onSource: () -> Unit
     val sourceLabel = stringResource(if (detected) R.string.bar_source_detected else R.string.bar_source, source)
     val swapLabel = stringResource(R.string.bar_swap)
     Row(
-        modifier.fillMaxWidth().safeDrawingPadding().padding(4.dp).semantics { isTraversalGroup = true; traversalIndex = -1f },
+        modifier.fillMaxWidth().safeDrawingPadding().padding(EDGE).semantics { isTraversalGroup = true; traversalIndex = -1f },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.clip(RoundedCornerShape(28.dp)).background(Color.Black.copy(alpha = BAR_SCRIM)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Side(source, stringResource(if (detected) R.string.bar_caption_detected else R.string.bar_caption_prices), sourceLabel, "bar_source", compact, slide, true, onSource)
-            Box(
-                Modifier.size(MIN_TOUCH).clip(CircleShape).clickable(role = Role.Button) { turns++; swapAt = System.currentTimeMillis(); onSwap() }
-                    .testTag("bar_swap").semantics { contentDescription = swapLabel },
-                contentAlignment = Alignment.Center,
-            ) { Icon(painterResource(R.drawable.ic_swap), null, Modifier.rotate(angle).clearAndSetSemantics {}, tint = Color.White) }
-            Side(home, stringResource(R.string.bar_caption_home), stringResource(R.string.bar_home, home), "bar_home", compact, slide, false, onHome)
+        // One connected group on a solid backing: the sides are round on the outside and squared where they touch the swap button, which is squared too.
+        Row(Modifier.groupBacking().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), verticalAlignment = Alignment.CenterVertically) {
+            Side(source, stringResource(if (detected) R.string.bar_caption_detected else R.string.bar_caption_prices), sourceLabel, "bar_source", compact, slide, true, connectedShapes(0, 3).shape, detected, onSource)
+            FilledIconButton(
+                { turns++; swapAt = System.currentTimeMillis(); onSwap() }, Modifier.width(MIN_TOUCH).fillMaxHeight().testTag("bar_swap").semantics { contentDescription = swapLabel },
+                shape = connectedShapes(1, 3).shape,
+            ) { Icon(painterResource(R.drawable.ic_swap), null, Modifier.rotate(angle).clearAndSetSemantics {}) }
+            Side(home, stringResource(R.string.bar_caption_home), stringResource(R.string.bar_home, home), "bar_home", compact, slide, false, connectedShapes(2, 3).shape, false, onHome)
         }
-        // One dark pill behind all segments, so the ones that are not on also show on a dark picture (M8-4).
         ToggleGroup(
-            DisplayMode.entries, mode, onMode, { "mode_${it.name}" }, { stringResource(MODE_LABELS.getValue(it)) }, overlayToggleColors(),
-            Modifier.clip(RoundedCornerShape(28.dp)).background(Color.Black.copy(alpha = BAR_SCRIM)).padding(4.dp), tooltip = true,
+            DisplayMode.entries, mode, onMode, { "mode_${it.name}" }, { stringResource(MODE_LABELS.getValue(it)) }, overlayToggleColors(), Modifier.groupBacking(), tooltip = true,
         ) { Icon(painterResource(MODE_ICONS.getValue(it)), null) }
     }
 }
