@@ -229,11 +229,11 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
         val current = if (which == HOME) settings.homeCurrency else source
         CurrencyPicker(
             title = stringResource(if (which == HOME) R.string.settings_home else R.string.picker_title_source),
-            selected = current,
-            options = ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted(),
-            suggested = listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source),
+            // On Auto the detected currency is not marked: only the "Auto" row is selected (docs/EXPRESSIVE-FAILURES.md D4).
+            selected = current.takeIf { which == HOME || settings.sourceCurrency != null },
+            options = remember(rates, current) { ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted() },
+            suggested = remember(settings.homeCurrency, source) { listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source) },
             home = settings.homeCurrency,
-            location = currencyOfCountry(container.country),
             disabled = if (which == HOME) source else settings.homeCurrency,
             onSelect = { code ->
                 picking = null
@@ -243,6 +243,8 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
             autoSelected = settings.sourceCurrency == null,
             onAuto = if (which == HOME) null else ({ picking = null; scope.launch { repo.setSource(null) } }),
             recent = settings.recent,
+            favorites = settings.favorites,
+            onFavorite = { code -> scope.launch { repo.toggleFavorite(code) } },
         )
     }
 }

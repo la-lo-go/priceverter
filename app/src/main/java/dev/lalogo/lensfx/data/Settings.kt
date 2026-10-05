@@ -48,7 +48,11 @@ data class Settings(
     val rounding: Rounding = Rounding.FROM_100,
     val photoRead: PhotoRead = PhotoRead.DETAILED,
     val recent: List<String> = emptyList(),
+    val favorites: List<String> = emptyList(),
 )
+
+/** A saved list of codes: blank items and duplicates are dropped (docs/EXPRESSIVE-FAILURES.md F8). */
+private fun codes(text: String?) = text?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
 
 /** Currency of the device locale, or EUR when the locale has none. */
 fun localeCurrency(locale: Locale = Locale.getDefault()): String = runCatching { Currency.getInstance(locale).currencyCode }.getOrDefault("EUR")
@@ -68,6 +72,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     private val rounding = stringPreferencesKey("rounding")
     private val photoRead = stringPreferencesKey("photo_read")
     private val recentKey = stringPreferencesKey("recent_currencies")
+    private val favoritesKey = stringPreferencesKey("favorite_currencies")
 
     val defaults = Settings(defaultHome, null, false, ThemeMode.SYSTEM)
 
@@ -85,6 +90,7 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
             p[rounding]?.let { v -> Rounding.entries.firstOrNull { it.name == v } } ?: Rounding.FROM_100,
             p[photoRead]?.let { v -> PhotoRead.entries.firstOrNull { it.name == v } } ?: PhotoRead.DETAILED,
             p[recentKey]?.split(',')?.filter { it.isNotBlank() }.orEmpty(),
+            codes(p[favoritesKey]),
         )
     }
 
@@ -94,6 +100,9 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     private fun androidx.datastore.preferences.core.MutablePreferences.addRecent(code: String) {
         this[recentKey] = (listOf(code) + this[recentKey]?.split(',').orEmpty()).filter { it.isNotBlank() }.distinct().take(RECENT_MAX).joinToString(",")
     }
+
+    /** Adds the code to the favorites, or removes it when it is there (docs/EXPRESSIVE-FAILURES.md F2, F3, F8). */
+    suspend fun toggleFavorite(code: String) = write { p -> codes(p[favoritesKey]).let { l -> p[favoritesKey] = (if (code in l) l - code else l + code).joinToString(",") } }
 
     suspend fun setHome(code: String) = write { it[home] = code; it.addRecent(code) }
 

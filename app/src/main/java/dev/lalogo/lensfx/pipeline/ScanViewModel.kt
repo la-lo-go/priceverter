@@ -381,6 +381,8 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     /** Null clears the chosen source: the detected currency is used again (C10-6). */
     fun setSource(code: String?) { viewModelScope.launch { container.settingsRepository.setSource(code) } }
 
+    fun toggleFavorite(code: String) { viewModelScope.launch { container.settingsRepository.toggleFavorite(code) } }
+
     fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }
 
     /** Top bar swap (T1 to T6): the source in use becomes home, and home becomes the chosen source. */

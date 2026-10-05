@@ -34,11 +34,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material3.LargeFloatingActionButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -138,6 +150,12 @@ private const val SOURCE = "source"
 private const val HOME = "home"
 private const val PRICE = "price"
 private const val NOTICE_MS = 4_000L
+private const val INTRO_MS = 6_000L
+private val INTRO_TOP = 88.dp
+private val PANEL_ROW_MIN = 96.dp
+private val SHUTTER_SIZE = 88.dp
+private val SHUTTER_ROUND = 44.dp
+private val SHUTTER_SQUARE = 26.dp
 private val DOT_SIZE = 12.dp
 private val DOT_ON = 24.dp
 private const val DOT_DIM = 0.45f
@@ -217,6 +235,10 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
     val notice by container.notice.collectAsStateWithLifecycle()
     // The new location currency shows for 4 seconds after a country change (PICKER-FAILURES A3).
     notice?.let { LaunchedEffect(it) { delay(NOTICE_MS); container.clearNotice() } }
+    // First start: a hint with an arrow, not a dialog. A tap, a picker or 6 seconds hide it for good (docs/EXPRESSIVE-FAILURES.md I1 to I9).
+    var introOpen by rememberSaveable { mutableStateOf(intro) }
+    val closeIntro = { if (introOpen) { introOpen = false; vm.setIntroSeen() } }
+    LaunchedEffect(picking) { if (picking != null) closeIntro() }
     CompositionLocalProvider(LocalRound provides settings.rounding.from) {
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = Color.Black) {
         Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
@@ -238,26 +260,30 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
                     { popup = null },
                 ) else Replace(state.items, state.frameWidth, state.frameHeight, zoom, settings.homeCurrency, state.selectedId, state.still != null, tap)
             }
-            BottomBar(state, vm, session, notice, source, onSettings, pencil, { pencil = !pencil }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelPx = it.height })
+            val pickPhoto = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            BottomBar(state, vm, session, notice, source, onSettings, pickPhoto, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelPx = it.height })
+            // Photo tools float on the corner of the photo, above the panel (M3 Expressive).
+            if (state.still != null) PhotoTools(pencil, { pencil = !pencil }, pickPhoto, vm::retake, Modifier.align(Alignment.BottomEnd).padding(bottom = photoBottom).safeDrawingPadding().padding(EDGE))
+            if (introOpen) IntroHint(source, settings.homeCurrency, Modifier.align(Alignment.TopStart), closeIntro)
             TopBar(source, detected != null, settings.homeCurrency, { picking = SOURCE }, { vm.swap(source) }, { picking = HOME }, settings.displayMode, vm::setMode, Modifier.align(Alignment.TopCenter))
         }
     }
     }
-    var introOpen by rememberSaveable { mutableStateOf(intro) }
-    if (introOpen) IntroDialog(source, settings.homeCurrency, { introOpen = false; vm.setIntroSeen(); picking = SOURCE }) { introOpen = false; vm.setIntroSeen() }
     picking?.let { which ->
         val current = if (which == HOME) settings.homeCurrency else source
         CurrencyPicker(
             title = stringResource(if (which == HOME) R.string.settings_home else R.string.picker_title_source),
-            selected = current,
-            options = ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted(),
-            suggested = listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source),
+            // On Auto the detected currency is not marked: only the "Auto" row is selected (docs/EXPRESSIVE-FAILURES.md D4).
+            selected = current.takeIf { which == HOME || settings.sourceCurrency != null },
+            options = remember(rates, current) { ((rates?.rates?.keys ?: emptySet()) + listOfNotNull(current)).sorted() },
+            suggested = remember(settings.homeCurrency, source) { listOfNotNull(settings.homeCurrency, currencyOfCountry(container.country), source) },
             home = settings.homeCurrency,
-            location = currencyOfCountry(container.country),
             disabled = if (which == HOME) source else settings.homeCurrency,
             autoSelected = settings.sourceCurrency == null,
             onAuto = if (which == HOME) null else ({ picking = null; vm.setSource(null) }),
             recent = settings.recent,
+            favorites = settings.favorites,
+            onFavorite = vm::toggleFavorite,
             onSelect = { code -> picking = null; if (which == HOME) vm.setHome(code) else vm.setSource(code) },
             onDismiss = { picking = null },
         )
@@ -589,19 +615,38 @@ private fun Hint(text: String, tag: String) = Text(
     color = Color.White,
 )
 
-/** Round 48 dp button on a dark scrim for the bottom row. */
+/** Round 48 dp tonal icon button (toggle when [toggle]). Round at rest, it morphs to its pressed shape when held (M3 Expressive). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun RoundButton(icon: Int, description: String, tag: String, enabled: Boolean, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Box(
-    modifier.size(MIN_TOUCH).clip(CircleShape).background(if (on) Color.White else Color.Black.copy(alpha = BAR_SCRIM))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag).semantics { contentDescription = description },
-    contentAlignment = Alignment.Center,
-) { Icon(painterResource(icon), null, Modifier.clearAndSetSemantics {}, tint = if (on) Color.Black else Color.White) }
+private fun RoundButton(icon: Int, description: String, tag: String, enabled: Boolean, on: Boolean, modifier: Modifier, toggle: Boolean = false, onClick: () -> Unit) {
+    val m = modifier.size(MIN_TOUCH).testTag(tag).semantics { contentDescription = description }
+    if (toggle) FilledIconToggleButton(on, { onClick() }, shapes = IconButtonDefaults.toggleableShapes(), modifier = m, enabled = enabled) { Icon(painterResource(icon), null, Modifier.clearAndSetSemantics {}) }
+    else FilledTonalIconButton(onClick, IconButtonDefaults.shapes(), m, enabled) { Icon(painterResource(icon), null, Modifier.clearAndSetSemantics {}) }
+}
+
+/** The photo tools: a Material 3 connected button group in a row, like the sort selector of Passtick. Pencil (toggle), another photo, Retake. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PhotoTools(pencil: Boolean, onPencil: () -> Unit, onGallery: () -> Unit, onRetake: () -> Unit, modifier: Modifier) {
+    val tools = listOf(
+        Triple(R.drawable.ic_touch, stringResource(if (pencil) R.string.action_pencil_off else R.string.action_pencil_on), "pencil") to onPencil,
+        Triple(R.drawable.ic_gallery, stringResource(R.string.action_other_photo), "photo_gallery") to onGallery,
+        Triple(R.drawable.ic_close, stringResource(R.string.action_retake), "retake") to onRetake,
+    )
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        tools.forEachIndexed { i, (t, click) ->
+            val (icon, name, tag) = t
+            ToggleButton(
+                checked = i == 0 && pencil, onCheckedChange = { click() }, modifier = Modifier.height(MIN_TOUCH).testTag(tag).semantics { contentDescription = name },
+                shapes = connectedShapes(i, tools.size), colors = overlayToggleColors(), contentPadding = PaddingValues(horizontal = 16.dp),
+            ) { Icon(painterResource(icon), null, Modifier.clearAndSetSemantics {}) }
+        }
+    }
+}
 
 /** Live: gallery, shutter, light, the hints and an error text. Still: the raw read of the selected chip, the photo check and Retake. */
 @Composable
-private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, notice: String?, sourceCode: String, onSettings: () -> Unit, pencil: Boolean, onPencil: () -> Unit, onGallery: () -> Unit, modifier: Modifier) {
-    // The light goes off when the photo is taken (T-L2): the still does not need it.
-    LaunchedEffect(state.still != null) { if (state.still != null) session?.torch(false) }
+private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, notice: String?, sourceCode: String, onSettings: () -> Unit, onGallery: () -> Unit, modifier: Modifier) {
     if (state.still == null) Column(modifier.fillMaxWidth().safeDrawingPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         state.error?.let { Text(stringResource(R.string.panel_error, it), Modifier.padding(8.dp).testTag("panel_error"), color = Color.White) }
         when {
@@ -612,31 +657,27 @@ private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSessio
         val label = stringResource(R.string.action_take_photo)
         val galleryLabel = stringResource(R.string.action_gallery)
         Box(Modifier.fillMaxWidth()) {
-            Box(
-                Modifier.align(Alignment.Center).size(80.dp).border(4.dp, Color.White, CircleShape).padding(8.dp).clip(CircleShape).background(Color.White)
-                    .clickable(enabled = !state.capturing, role = Role.Button) { vm.shutter(session?.let { s -> { s.capture() } }) }.testTag("shutter").semantics { contentDescription = label },
-            )
-            RoundButton(R.drawable.ic_gallery, galleryLabel, "gallery", !state.capturing, false, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), onGallery)
-            // The light sits between the shutter and the settings button, far from the mode group (M8-4, M8-5).
-            if (session?.hasTorch == true) RoundButton(
-                R.drawable.ic_flash, stringResource(if (session.torchOn) R.string.action_torch_off else R.string.action_torch_on), "torch", true, session.torchOn, Modifier.align(Alignment.CenterEnd).padding(end = 96.dp),
-            ) { session.torch(!session.torchOn) }
-            RoundButton(R.drawable.ic_settings, stringResource(R.string.settings_title), "settings_button", true, false, Modifier.align(Alignment.CenterEnd).padding(end = 32.dp), onSettings)
+            Shutter(state.capturing, label, Modifier.align(Alignment.Center)) { vm.shutter(session?.let { s -> { s.capture() } }) }
+            RoundButton(R.drawable.ic_gallery, galleryLabel, "gallery", !state.capturing, false, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), onClick = onGallery)
+            RoundButton(R.drawable.ic_settings, stringResource(R.string.settings_title), "settings_button", true, false, Modifier.align(Alignment.CenterEnd).padding(end = 32.dp), onClick = onSettings)
         }
-    } else vm.settings.collectAsStateWithLifecycle().value.let { s -> Panel(state, s.homeCurrency, s.sensitivity, vm::setSensitivity, PanelTools(pencil, onPencil, onGallery, vm::retake), modifier) }
+    } else vm.settings.collectAsStateWithLifecycle().value.let { s -> Panel(state, s.homeCurrency, s.sensitivity, vm::setSensitivity, modifier) }
 }
 
-/** The photo panel buttons: pencil, another photo, Retake (T12-1, T12-3). */
-private class PanelTools(val pencil: Boolean, val onPencil: () -> Unit, val onGallery: () -> Unit, val onRetake: () -> Unit)
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSensitivity: (Sensitivity) -> Unit, tools: PanelTools, modifier: Modifier) {
+private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSensitivity: (Sensitivity) -> Unit, modifier: Modifier) {
     val shown = state.items.firstOrNull { it.price.id == state.selectedId }
     val unclear = stringResource(R.string.currency_unclear)
+    // The loading indicator shows while the app reads; the empty state shows when the photo has no price (docs/EXPRESSIVE-FAILURES.md L1, E1 to E5).
+    // "Reading" lasts until the last read ends, so the text does not jump through blank steps (docs/EXPRESSIVE-FAILURES.md P1 to P4).
+    val busy = state.error == null && (state.capturing || state.focus != null || (state.refining && shown == null))
+    val empty = state.error == null && !busy && shown == null
+    val compact = LocalDensity.current.fontScale >= COMPACT_FONT
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
-            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            Modifier.fillMaxWidth().heightIn(min = PANEL_ROW_MIN).semantics { liveRegion = LiveRegionMode.Polite },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -644,22 +685,20 @@ private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSe
                 ?: state.focus?.let { stringResource(R.string.scan_reading) }
                 ?: stringResource(R.string.scan_no_area).takeIf { state.focusMiss }
                 ?: shown?.let { stringResource(R.string.panel_read, it.price.candidate.raw, it.price.candidate.currency ?: unclear) }
-                ?: stringResource(if (state.capturing) R.string.scan_reading else R.string.scan_no_price)
+                ?: stringResource(if (busy) R.string.scan_reading else R.string.scan_no_price)
+            // One 56 dp slot for every state, so the row never changes its size.
+            if (!compact) Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                if (busy || state.refining) LoadingIndicator(Modifier.size(48.dp).clearAndSetSemantics {}) else EmptyArt()
+            }
             Column(Modifier.weight(1f)) {
                 Text(text, Modifier.testTag("panel_raw"), style = MaterialTheme.typography.titleMedium)
                 // The conversion of the shown price, large: the reason the user took the photo.
                 shown?.converted?.takeIf { state.error == null }?.let { Text("≈ ${money(it, home, LocalRound.current)}", Modifier.testTag("panel_converted"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
                 state.check?.let { Text(stringResource(if (it.agrees) R.string.check_agrees else R.string.check_differs, it.photoRaw), Modifier.testTag("panel_check"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                // No help text; only the tile status (T12-6).
-                if (state.refining && !state.capturing) Text(stringResource(R.string.photo_refining), Modifier.testTag("panel_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (empty) Text(stringResource(R.string.panel_suggest), Modifier.testTag("panel_suggest"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Only the tile status (T12-6).
+                if (state.refining && !state.capturing && shown != null) Text(stringResource(R.string.photo_refining), Modifier.testTag("panel_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            val pencilLabel = stringResource(if (tools.pencil) R.string.action_pencil_off else R.string.action_pencil_on)
-            FilledIconToggleButton(tools.pencil, { tools.onPencil() }, Modifier.size(MIN_TOUCH).testTag("pencil").semantics { contentDescription = pencilLabel }) {
-                Icon(painterResource(R.drawable.ic_edit), null)
-            }
-            val otherLabel = stringResource(R.string.action_other_photo)
-            IconButton(tools.onGallery, Modifier.size(MIN_TOUCH).testTag("photo_gallery").semantics { contentDescription = otherLabel }) { Icon(painterResource(R.drawable.ic_gallery), null) }
-            Button(tools.onRetake, Modifier.testTag("retake")) { Text(stringResource(R.string.action_retake)) }
         }
         // The sensitivity on the photo, with its title: a change filters the photo prices again at once (Q7-1, T12-5).
         Text(stringResource(R.string.settings_sensitivity), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -668,14 +707,40 @@ private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSe
     }
 }
 
-/** First start (M8-7): what the two sides mean. Both buttons close it for good. */
-@OptIn(ExperimentalComposeUiApi::class)
+/** A price tag on a soft cookie shape: the picture of the empty photo (E1). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun IntroDialog(source: String, home: String, onChange: () -> Unit, onOk: () -> Unit) = AlertDialog(
-    onDismissRequest = onOk,
-    confirmButton = { TextButton(onOk, Modifier.testTag("intro_ok")) { Text(stringResource(R.string.intro_ok)) } },
-    dismissButton = { TextButton(onChange, Modifier.testTag("intro_change")) { Text(stringResource(R.string.intro_change)) } },
-    title = { Text(stringResource(R.string.intro_title)) },
-    text = { Text(stringResource(R.string.intro_body, source, home), Modifier.testTag("intro_text")) },
-    modifier = Modifier.semantics { testTagsAsResourceId = true },
-)
+private fun EmptyArt() = Box(Modifier.size(56.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+    Icon(painterResource(R.drawable.ic_tag), null, Modifier.size(28.dp).clearAndSetSemantics {}, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+}
+
+/** The shutter: a large Material 3 Expressive button. It morphs from a circle to a rounded square, turns and shows a loading indicator while it captures (S1 to S5). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Shutter(capturing: Boolean, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val bounce = spring<Float>(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
+    val corner by animateDpAsState(if (capturing) SHUTTER_SQUARE else SHUTTER_ROUND, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow), label = "shutter_shape")
+    val turn by animateFloatAsState(if (capturing) 90f else 0f, bounce, label = "shutter_turn")
+    LargeFloatingActionButton(
+        { if (!capturing) onClick() },
+        modifier.size(SHUTTER_SIZE).graphicsLayer { rotationZ = turn }.testTag("shutter").semantics { contentDescription = label },
+        shape = RoundedCornerShape(corner), containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Box(Modifier.graphicsLayer { rotationZ = -turn }, contentAlignment = Alignment.Center) {
+            if (capturing) LoadingIndicator(Modifier.size(48.dp).clearAndSetSemantics {}) else Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(36.dp).clearAndSetSemantics {})
+        }
+    }
+}
+
+/** First start: an arrow under the top bar and a short text. A tap hides it; so does a picker, or 6 seconds (I1 to I9). */
+@Composable
+private fun IntroHint(source: String, home: String, modifier: Modifier, onDismiss: () -> Unit) {
+    LaunchedEffect(Unit) { delay(INTRO_MS); onDismiss() }
+    val color = MaterialTheme.colorScheme.tertiaryContainer
+    Column(modifier.safeDrawingPadding().padding(top = INTRO_TOP, start = 36.dp, end = 16.dp)) {
+        Icon(painterResource(R.drawable.ic_arrow_up), null, Modifier.padding(start = 20.dp).size(28.dp).clearAndSetSemantics {}, tint = color)
+        Surface(onDismiss, Modifier.testTag("intro_hint").semantics { liveRegion = LiveRegionMode.Polite }, shape = RoundedCornerShape(20.dp), color = color, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+            Text(stringResource(R.string.intro_hint, source, home), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

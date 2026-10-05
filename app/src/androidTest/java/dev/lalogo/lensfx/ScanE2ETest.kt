@@ -124,14 +124,14 @@ class ScanE2ETest {
         device.executeShellCommand("pm grant $SCAN_PKG android.permission.CAMERA")
         device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity")
         val r = JSONObject()
-        // First start with the camera: the intro dialog (M8-7).
-        val intro = device.wait(Until.findObject(By.res("intro_text")), CHIP_WAIT)
+        // First start with the camera: the hint with an arrow (docs/EXPRESSIVE-FAILURES.md I1).
+        val intro = device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)
         r.put("intro", intro?.text ?: JSONObject.NULL)
         device.takeScreenshot(File(dir, "camera_intro.png"))
-        device.findObject(By.res("intro_ok"))?.click()
+        device.findObject(By.res("intro_hint"))?.click()
         val shutter = device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
-        r.put("torch", device.hasObject(By.res("torch"))).put("settingsInBottomRow", device.findObject(By.res("settings_button"))?.visibleCenter?.y?.let { it > device.displayHeight / 2 } ?: false)
+        r.put("noTorch", !device.hasObject(By.res("torch"))).put("settingsInBottomRow", device.findObject(By.res("settings_button"))?.visibleCenter?.y?.let { it > device.displayHeight / 2 } ?: false)
         device.takeScreenshot(File(dir, "camera_live.png"))
         // The camera draws the bar again often: find the shutter again just before the tap.
         device.findObject(By.res("shutter"))?.click()
@@ -146,29 +146,64 @@ class ScanE2ETest {
         assertTrue("camera: $r", r.opt("intro") != JSONObject.NULL && r.optBoolean("settingsInBottomRow"))
     }
 
-    /** Intro (M8-7, M8-8): shows on a first start, "Change price currency" opens the sheet, and it does not show again. */
+    /** Start hint (docs/EXPRESSIVE-FAILURES.md I1, I2, I5): it shows on a first start with no dialog, a tap hides it, and it does not show again. */
     @Test
     fun intro_once() {
         launch("02_cn_yuan_word.png")
         device.executeShellCommand("am force-stop $SCAN_PKG")
         device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
         val r = JSONObject()
-        r.put("intro", device.wait(Until.findObject(By.res("intro_text")), CHIP_WAIT)?.text ?: JSONObject.NULL)
+        r.put("intro", device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)?.text ?: JSONObject.NULL)
+        r.put("shutterUsable", device.hasObject(By.res("shutter")))
         device.takeScreenshot(File(dir, "intro.png"))
-        device.findObject(By.res("intro_change"))?.click()
-        r.put("sheetAfterChange", device.wait(Until.findObject(By.text("Currency of the prices")), 5_000L) != null)
-        device.takeScreenshot(File(dir, "intro_change_sheet.png"))
-        device.pressBack()
+        device.findObject(By.res("intro_hint"))?.click()
+        r.put("hiddenAfterTap", device.wait(Until.gone(By.res("intro_hint")), 5_000L))
         device.executeShellCommand("am force-stop $SCAN_PKG")
         device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
         device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
-        r.put("introAgain", device.hasObject(By.res("intro_text")))
+        r.put("introAgain", device.hasObject(By.res("intro_hint")))
         File(dir, "report-intro.json").writeText(r.toString(2))
         publish()
-        assertTrue("intro: $r", r.opt("intro") != JSONObject.NULL && r.optBoolean("sheetAfterChange") && !r.optBoolean("introAgain"))
+        assertTrue("intro: $r", r.opt("intro") != JSONObject.NULL && r.optBoolean("hiddenAfterTap") && !r.optBoolean("introAgain"))
     }
 
+    /** Favorites (F1, F3, F11): a starred currency is the first section of the picker, and the star again removes it. */
+    @Test
+    fun favorites_top() {
+        launch("02_cn_yuan_word.png")
+        val r = JSONObject()
+        device.wait(Until.findObject(By.res("bar_source")), CHIP_WAIT)
+        device.findObject(By.res("bar_source"))?.click()
+        device.wait(Until.findObject(By.res("currency_search")), 5_000L)?.click()
+        type("JPY")
+        device.wait(Until.findObject(By.res("fav_JPY")), 5_000L)?.click()
+        Thread.sleep(500L)
+        device.pressBack()
+        device.findObject(By.res("bar_source"))?.click()
+        r.put("favoriteShown", device.wait(Until.findObject(By.res("currency_fav_JPY")), 5_000L) != null)
+        device.takeScreenshot(File(dir, "favorites_picker.png"))
+        device.findObject(By.res("fav_JPY"))?.click()
+        r.put("removed", device.wait(Until.gone(By.res("currency_fav_JPY")), 5_000L))
+        File(dir, "report-favorites.json").writeText(r.toString(2))
+        publish()
+        assertTrue("favorites: $r", r.optBoolean("favoriteShown") && r.optBoolean("removed"))
+    }
+
+    /** Empty photo (E1) and shutter (S5): a photo with no price shows the suggestion; the shutter keeps its tag. */
+    @Test
+    fun empty_photo() {
+        val r = JSONObject()
+        launch("11_neg_phone.png")
+        r.put("shutter", device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT) != null)
+        device.findObject(By.res("shutter"))?.click()
+        device.wait(Until.findObject(By.res("retake")), CAPTURE_WAIT)
+        r.put("suggest", device.wait(Until.findObject(By.res("panel_suggest")), CAPTURE_WAIT) != null)
+        device.takeScreenshot(File(dir, "empty_photo.png"))
+        File(dir, "report-empty.json").writeText(r.toString(2))
+        publish()
+        assertTrue("empty: $r", r.optBoolean("shutter") && r.optBoolean("suggest"))
+    }
 
     private fun nodes(n: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = if (n == null) emptySequence() else sequence {
         yield(n)
