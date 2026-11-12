@@ -34,6 +34,15 @@ enum class Rounding(val from: Double) { NEVER(Double.MAX_VALUE), FROM_100(100.0)
 /** Fast reads the full photo only; Detailed also reads tiles (docs/REAL-IMAGES.md R34). */
 enum class PhotoRead { FAST, DETAILED }
 
+/** The view at a cold start: the camera, the calculator, or the view that was open last (docs/CALC-FAILURES.md V1 to V4). */
+enum class StartView { CAMERA, CALCULATOR, LAST }
+
+/** The large line of the calculator: the line the user types in, the prices currency or the home currency (B1 to B4). */
+enum class CalcFocus { TYPED, PRICES, HOME }
+
+/** The largest size of the small amount, so the second price does not distract while the user bargains (B5). */
+enum class SmallSize(val sp: Int) { NORMAL(36), SMALL(24), TINY(16) }
+
 /** [sourceCurrency] null means Auto. */
 data class Settings(
     val homeCurrency: String,
@@ -49,7 +58,21 @@ data class Settings(
     val photoRead: PhotoRead = PhotoRead.DETAILED,
     val recent: List<String> = emptyList(),
     val favorites: List<String> = emptyList(),
-)
+    val calcSwapped: Boolean = false,
+    val autoPowers: Boolean = true,
+    val calcTapEdit: Boolean = true,
+    val calcFocus: CalcFocus = CalcFocus.TYPED,
+    val calcSmall: SmallSize = SmallSize.NORMAL,
+    val startView: StartView = StartView.CAMERA,
+    val lastCalc: Boolean = false,
+    val fee: BigDecimal? = null,
+) {
+    /** A home amount is the plain conversion times this factor: the bank or card fee (docs/CALC-FAILURES.md E1, E2). */
+    val feeFactor get() = 1 + (fee?.toDouble() ?: 0.0) / 100
+
+    /** True when a cold start opens the calculator (V1 to V3). */
+    val startsInCalc get() = startView == StartView.CALCULATOR || (startView == StartView.LAST && lastCalc)
+}
 
 /** A saved list of codes: blank items and duplicates are dropped (docs/EXPRESSIVE-FAILURES.md F8). */
 private fun codes(text: String?) = text?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct().orEmpty()
@@ -73,6 +96,14 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     private val photoRead = stringPreferencesKey("photo_read")
     private val recentKey = stringPreferencesKey("recent_currencies")
     private val favoritesKey = stringPreferencesKey("favorite_currencies")
+    private val calcSwapped = booleanPreferencesKey("calc_swapped")
+    private val autoPowers = booleanPreferencesKey("auto_powers")
+    private val calcTapEdit = booleanPreferencesKey("calc_tap_edit")
+    private val calcFocus = stringPreferencesKey("calc_focus")
+    private val calcSmall = stringPreferencesKey("calc_small")
+    private val startView = stringPreferencesKey("start_view")
+    private val lastCalc = booleanPreferencesKey("last_calc")
+    private val fee = stringPreferencesKey("fee_percent")
 
     val defaults = Settings(defaultHome, null, false, ThemeMode.SYSTEM)
 
@@ -91,6 +122,14 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
             p[photoRead]?.let { v -> PhotoRead.entries.firstOrNull { it.name == v } } ?: PhotoRead.DETAILED,
             p[recentKey]?.split(',')?.filter { it.isNotBlank() }.orEmpty(),
             codes(p[favoritesKey]),
+            p[calcSwapped] ?: false,
+            p[autoPowers] ?: true,
+            p[calcTapEdit] ?: true,
+            p[calcFocus]?.let { v -> CalcFocus.entries.firstOrNull { it.name == v } } ?: CalcFocus.TYPED,
+            p[calcSmall]?.let { v -> SmallSize.entries.firstOrNull { it.name == v } } ?: SmallSize.NORMAL,
+            p[startView]?.let { v -> StartView.entries.firstOrNull { it.name == v } } ?: StartView.CAMERA,
+            p[lastCalc] ?: false,
+            p[fee]?.toBigDecimalOrNull(),
         )
     }
 
@@ -114,6 +153,22 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     /** The read price in brackets after the home price on dots (N11-3). */
     suspend fun setDotRead(on: Boolean) = write { it[dotRead] = on }
 
+    /** The calculator order: true puts home on the top line. It does not change the camera pair (docs/CALC-FAILURES.md C2). */
+    suspend fun setCalcSwapped(on: Boolean) = write { it[calcSwapped] = on }
+
+    suspend fun setAutoPowers(on: Boolean) = write { it[autoPowers] = on }
+
+    suspend fun setCalcTapEdit(on: Boolean) = write { it[calcTapEdit] = on }
+
+    suspend fun setCalcFocus(value: CalcFocus) = write { it[calcFocus] = value.name }
+
+    suspend fun setCalcSmall(value: SmallSize) = write { it[calcSmall] = value.name }
+
+    suspend fun setStartView(value: StartView) = write { it[startView] = value.name }
+
+    /** The view that is open now, for the "last used" start (V3). */
+    suspend fun setLastCalc(on: Boolean) = write { it[lastCalc] = on }
+
     suspend fun setIntroSeen() = write { it[introSeen] = true }
 
     suspend fun setRounding(value: Rounding) = write { it[rounding] = value.name }
@@ -127,6 +182,9 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     suspend fun setDisplayMode(value: DisplayMode) = write { it[mode] = value.name }
 
     suspend fun setSensitivity(value: Sensitivity) = write { it[sensitivity] = value.name }
+
+    /** Null or zero clears the fee (E1). The dialog allows 0 to 20 only (E5). */
+    suspend fun setFee(value: BigDecimal?) = write { p -> value?.takeIf { it.signum() > 0 }?.let { p[fee] = it.toPlainString() } ?: p.remove(fee) }
 
     /** Null or zero clears the minimum (D5-2). */
     suspend fun setMinAmount(value: BigDecimal?) = write { p -> value?.takeIf { it.signum() > 0 }?.let { p[minAmount] = it.toPlainString() } ?: p.remove(minAmount) }

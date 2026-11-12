@@ -95,7 +95,7 @@ private val INFO = ConcurrentHashMap<String, Info>()
 
 private fun info(code: String) = INFO.getOrPut(code) {
     val c = currencyOrNull(code)
-    Info(flagOf(code).ifEmpty { NO_FLAG }, c?.displayName ?: code, fold(listOf(code, c?.displayName.orEmpty(), c?.symbol.orEmpty(), countryName(code)).joinToString(" ")))
+    Info(flagOf(code).ifEmpty { NO_FLAG }, c?.displayName?.replaceFirstChar { it.titlecase() } ?: code, fold(listOf(code, c?.displayName.orEmpty(), c?.symbol.orEmpty(), countryName(code)).joinToString(" ")))
 }
 
 /** Case and accent free search over the code, the currency name, the symbol and the country name (A4). */

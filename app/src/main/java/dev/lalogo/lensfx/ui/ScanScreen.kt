@@ -11,6 +11,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.lalogo.lensfx.calc.CalcEntry
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -71,6 +81,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +158,7 @@ import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.Currency
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -179,6 +192,11 @@ private val TAP_H = 110.dp
 private val DRAW_PAD = 16.dp
 private const val MAX_ZOOM = 5f
 private val POPUP_GAP = 8.dp
+/** A swipe up of a third of the screen, or a fling, opens the calculator (docs/CALC-FAILURES.md O1, O2). */
+private const val CALC_OPEN_AT = 0.33f
+private const val CALC_FLING = 1_000f
+private const val CALC_MAX = 40
+private const val HALF = 0.5f
 
 /** A converted price. From [from] up it has no decimals (setting "Round converted prices", docs/SCAN-FAILURES.md C10-5, REAL-IMAGES R29). */
 private fun money(value: Double, code: String, from: Double = Double.MAX_VALUE) =
@@ -214,9 +232,9 @@ private fun ScanItem.speech(home: String): String {
         ?: stringResource(R.string.speech_unconverted, amount, name(price.candidate.currency), level)
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri? = null, onSettings: () -> Unit = {}) {
+fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri? = null, calcOpen: Boolean = false, onCalcOpen: (Boolean) -> Unit = {}, onSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val container = (context.applicationContext as LensFxApp).container
     val vm = viewModel { ScanViewModel(container) }
@@ -253,11 +271,52 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
     val closeIntro = { if (introOpen) { introOpen = false; vm.setIntroSeen() } }
     LaunchedEffect(picking) { if (picking != null) closeIntro() }
     // On Auto, the detection waits while a picker is open (G1 to G4).
-    LaunchedEffect(picking != null && settings.sourceCurrency == null) { vm.pauseDetection(picking != null && settings.sourceCurrency == null) }
+    // The calculator follows the finger: 0 is closed, 1 is open (docs/CALC-FAILURES.md O1 to O7).
+    val calc = remember { Animatable(if (calcOpen) 1f else 0f) }
+    // While the finger moves, the position is a plain state, set at once for each move: no move is lost (O1, O8).
+    var dragging by remember { mutableStateOf(false) }
+    // The seller screen is open: no calculator swipe under it (W8).
+    var selling by remember { mutableStateOf(false) }
+    var dragTo by remember { mutableFloatStateOf(0f) }
+    val calcAt = { if (dragging) dragTo else calc.value }
+    val calcShown by remember { derivedStateOf { calcAt() > 0f } }
+    // The open calculator covers the camera: the camera stops. It starts again as soon as the calculator moves (docs/CALC-FAILURES.md O1, O5).
+    val calcFull by remember { derivedStateOf { calcAt() >= 1f } }
+    // The detection waits while a picker is open on Auto (G1 to G4), and while the calculator shows (O1).
+    val idle = (picking != null && settings.sourceCurrency == null) || calcShown
+    LaunchedEffect(idle) { vm.pauseDetection(idle) }
+    var entry by rememberSaveable(stateSaver = CalcEntrySaver) { mutableStateOf(CalcEntry()) }
+    val scope = rememberCoroutineScope()
+    val calcSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // The open view is saved for the "last used" start (V3).
+    val settle = { open: Boolean ->
+        onCalcOpen(open)
+        vm.setLastCalc(open)
+        scope.launch {
+            if (dragging) { calc.snapTo(dragTo); dragging = false }
+            calc.animateTo(if (open) 1f else 0f, calcSpec)
+        }
+        Unit
+    }
+    BackHandler(calcOpen) { settle(false) }
+    // A price to the calculator (docs/CALC-FAILURES.md P1 to P4, P10): its amount goes on the line of its currency.
+    val bargain = { i: ScanItem ->
+        val code = i.price.candidate.currency
+        if (code != null && code != source && code != settings.homeCurrency) vm.setSource(code)
+        // The prices line is the bottom line when the order is swapped; the home line is the other one.
+        entry = CalcEntry(i.price.candidate.amount.stripTrailingZeros().toPlainString().take(CALC_MAX), bottom = settings.calcSwapped != (code == settings.homeCurrency))
+        popup = null
+        settle(true)
+    }
     CompositionLocalProvider(LocalRound provides settings.rounding.from) {
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = Color.Black) {
-        Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
-            if (session != null) CameraPreview(Modifier.fillMaxSize(), session, analyzing = picking == null)
+        Box(
+            Modifier.fillMaxSize().semantics { isTraversalGroup = true }.calcSwipe(
+                (state.still == null || calcOpen || dragging) && picking == null && !selling, { calc.value },
+                { at -> dragTo = at; dragging = true },
+            ) { start, at, v -> dragTo = at; settle(swipeOpens(start, at, v)) },
+        ) {
+            if (session != null) CameraPreview(Modifier.fillMaxSize(), session, analyzing = picking == null && !calcShown, running = !calcFull)
             // The photo hides the live camera everywhere, also under the panel and beside a fitted photo (M8-9).
             if (state.still != null) Box(Modifier.fillMaxSize().background(Color.Black))
             val tools = if (state.still == null) Modifier else Modifier.photoGestures(state.still, { pencil }, { zoom }, { zoom = it }, { path = it }, { original = it }) { r, size ->
@@ -272,15 +331,23 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
                 if (original) Unit else if (settings.displayMode == DisplayMode.DOTS) Dots(
                     state.items, state.frameWidth, state.frameHeight, zoom, settings.homeCurrency, popup, state.selectedId.takeIf { state.still != null }, settings.dotRead,
                     { id -> vm.select(id); if (unclear(id)) picking = PRICE else popup = id.takeIf { it != popup } },
-                    { popup = null },
-                ) else Replace(state.items, state.frameWidth, state.frameHeight, zoom, settings.homeCurrency, state.selectedId, state.still != null, tap)
+                    { popup = null }, bargain,
+                ) else Replace(state.items, state.frameWidth, state.frameHeight, zoom, settings.homeCurrency, state.selectedId, state.still != null, tap, bargain)
             }
             val pickPhoto = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            BottomBar(state, vm, session, notice, source, onSettings, pickPhoto, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelPx = it.height })
+            BottomBar(state, vm, session, notice, source, onSettings, pickPhoto, { settle(true) }, bargain, Modifier.align(Alignment.BottomCenter).onSizeChanged { panelPx = it.height })
             // Photo tools float on the corner of the photo, above the panel (M3 Expressive).
             if (state.still != null) PhotoTools(pencil, { pencil = !pencil }, pickPhoto, vm::retake, Modifier.align(Alignment.BottomEnd).padding(bottom = photoBottom).safeDrawingPadding().padding(EDGE))
             if (introOpen) IntroHint(source, settings.homeCurrency, Modifier.align(Alignment.TopStart), closeIntro)
             TopBar(source, detected != null, settings.homeCurrency, { picking = SOURCE }, settings.displayMode, vm::setMode, Modifier.align(Alignment.TopCenter))
+            if (calcShown) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = calcAt() }.background(Color.Black.copy(alpha = LABEL_SCRIM)))
+                Calculator(
+                    source, settings.homeCurrency, rates, settings, entry, { entry = it }, { prices -> picking = if (prices) SOURCE else HOME },
+                    vm::setCalcSwapped, { settle(false) }, onSettings, { selling = it },
+                    Modifier.fillMaxSize().graphicsLayer { translationY = (1 - calcAt()) * size.height },
+                )
+            }
         }
     }
     }
@@ -298,7 +365,8 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
             recent = settings.recent,
             favorites = settings.favorites,
             onFavorite = vm::toggleFavorite,
-            header = { SideToggle(which, source, settings.homeCurrency, detected != null, { picking = it }) { vm.swap(source) } },
+            // The calculator picks one side: its swap is the calculator swap, not the camera swap (C2, C4).
+            header = { if (!calcShown) SideToggle(which, source, settings.homeCurrency, detected != null, { picking = it }) { vm.swap(source) } },
             onSelect = { code -> picking = null; if (which == HOME) vm.setHome(code) else vm.setSource(code) },
             onDismiss = { picking = null },
         )
@@ -377,8 +445,8 @@ private class PhotoGesture(private val down: PointerInputChange, private val pen
     var held = false
         private set
 
-    /** Starts a hold when the finger did not zoom or draw. A hold does not read an area (C10-3). */
-    fun hold(): Boolean = (!multi && !drawing && !panning).also { held = it }
+    /** Starts a hold when the finger did not zoom or draw, and not on a price: a hold on a price opens the calculator (C10-3, docs/CALC-FAILURES.md P6). */
+    fun hold(): Boolean = (!multi && !drawing && !panning && !taken).also { held = it }
 
     /** The line to show while one finger draws. */
     val drawn get() = line.toList().takeIf { drawing && !multi }
@@ -426,6 +494,66 @@ private fun Marks(line: List<Offset>, focus: PriceBox?, fw: Int, fh: Int, zoom: 
     }
 }
 
+/**
+ * The vertical swipe of the calculator (docs/CALC-FAILURES.md O1, O2, O8). The position comes from the down point to the last point, the up point
+ * too: in a fast swipe most of the move comes with the up event, and a drag that ignores it opens nothing. [from] is the calculator position at
+ * the start (0 closed, 1 open). [onMove] gets the new position; [onEnd] gets the start, the end position and the vertical speed in px/s.
+ */
+private fun Modifier.calcSwipe(enabled: Boolean, from: () -> Float, onMove: (Float) -> Unit, onEnd: (Float, Float, Float) -> Unit) = if (!enabled) this else pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val g = CalcSwipe(down, from(), viewConfiguration.touchSlop, size.height)
+        while (awaitPointerEvent().changes.firstOrNull { it.id == down.id }?.let(g::take) == true) if (g.moving) onMove(g.at)
+        g.end(onEnd)
+    }
+}
+
+/** One swipe of the calculator: its start, its speed, and whether it moves. A vertical move past the touch slop starts it, also when it comes only with the up event. */
+private class CalcSwipe(private val down: PointerInputChange, private val start: Float, private val slop: Float, private val height: Int) {
+    private val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+    var moving = false
+        private set
+    var at = start
+        private set
+
+    /** Takes one change of the finger. Returns true while the finger is down. */
+    fun take(c: PointerInputChange): Boolean {
+        speed.addPosition(c.uptimeMillis, c.position)
+        val d = c.position - down.position
+        moving = moving || (!c.isConsumed && abs(d.y) > slop && abs(d.y) > abs(d.x))
+        if (moving) { c.consume(); at = (start - d.y / height).coerceIn(0f, 1f) }
+        return c.pressed
+    }
+
+    fun end(onEnd: (Float, Float, Float) -> Unit) { if (moving) onEnd(start, at, speed.calculateVelocity().y) }
+}
+
+/**
+ * True when the swipe leaves the calculator open (O1, O2, O8). A fling goes its way. Else a move of more than a third of the screen from the
+ * [start] changes the state, and a shorter move goes back to the start.
+ */
+private fun swipeOpens(start: Float, at: Float, speed: Float) = when {
+    speed < -CALC_FLING -> true
+    speed > CALC_FLING -> false
+    at - start > CALC_OPEN_AT -> true
+    start - at > CALC_OPEN_AT -> false
+    else -> start >= HALF
+}
+
+/** A tap does [onClick]; a hold sends the price to the calculator, with a haptic (docs/CALC-FAILURES.md P1, P5, P9). */
+@Composable
+private fun Modifier.bargainClick(label: String?, onHold: () -> Unit, onClick: () -> Unit): Modifier {
+    val haptic = LocalHapticFeedback.current
+    return combinedClickable(onClickLabel = label, onLongClickLabel = stringResource(R.string.calc_bargain_action), onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() }, onClick = onClick)
+}
+
+/** A drag handle: a short bar in a 96 x 48 dp target. A tap does the same as the swipe (O4, O10). */
+@Composable
+internal fun Handle(label: String, tag: String, color: Color, modifier: Modifier, onClick: () -> Unit) = Box(
+    modifier.size(96.dp, MIN_TOUCH).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).testTag(tag).semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+) { Box(Modifier.size(36.dp, 5.dp).clip(CircleShape).background(color)) }
+
 /** Places the child with its center at ([x], [y]) (or its top at [y] when [top]), clamped inside the [w] x [h] screen. */
 private fun Modifier.centerAt(x: Float, y: Float, w: Int, h: Int, top: Boolean = false, clamp: Boolean = true) = layout { m, c ->
     val p = m.measure(c)
@@ -445,7 +573,7 @@ private fun ScanItem.visible(w: Int, h: Int, fit: Triple<Float, Float, Float>) =
  * tap elsewhere hides it. Dots do not lock (docs/SCAN-FAILURES.md, Opus review). On the photo, the [selectedId] dot is large and ringed (P5-18).
  */
 @Composable
-private fun Dots(all: List<ScanItem>, fw: Int, fh: Int, zoom: Zoom, home: String, popupId: Int?, selectedId: Int?, showRead: Boolean, onDot: (Int) -> Unit, onHide: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Dots(all: List<ScanItem>, fw: Int, fh: Int, zoom: Zoom, home: String, popupId: Int?, selectedId: Int?, showRead: Boolean, onDot: (Int) -> Unit, onHide: () -> Unit, onBargain: (ScanItem) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val w = constraints.maxWidth
     val h = constraints.maxHeight
     val (scale, dx, dy) = zoom.on(fit(w, h, fw, fh))
@@ -458,20 +586,21 @@ private fun Dots(all: List<ScanItem>, fw: Int, fh: Int, zoom: Zoom, home: String
     if (popupId != null) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onHide))
     fun on(i: ScanItem) = i.price.id == popupId || i.price.id == selectedId || i.price.lockState != LockState.NONE
     val anyOn = items.any(::on)
-    items.withIndex().sortedBy { (_, i) -> on(i) }.forEach { (index, i) ->
-        val selected = i.price.id == selectedId
-        val speech = stringResource(R.string.dot_speech, i.price.candidate.amount.stripTrailingZeros().toPlainString(), name(i.price.candidate.currency))
-        val state = if (selectedId != null) stringResource(if (selected) R.string.state_selected else R.string.state_unselected) else i.price.lockState.word()
-        val label = stringResource(R.string.dot_convert)
-        Box(
-            Modifier.layout { m, c ->
-                val p = m.measure(c)
-                layout(p.width, p.height) { p.place((cx(i) - p.width / 2).roundToInt().coerceIn(0, maxOf(0, w - p.width)), (cy(i) - p.height / 2).roundToInt().coerceIn(0, maxOf(0, h - p.height))) }
-            }.size(target(i)).testTag("dot_$index")
-                .semantics(mergeDescendants = true) { contentDescription = speech; state?.let { stateDescription = it } }
-                .clickable(onClickLabel = label) { onDot(i.price.id) },
-            contentAlignment = Alignment.Center,
-        ) { Dot(on(i), anyOn) }
+    items.withIndex().sortedBy { (_, i) -> on(i) }.forEach { (index, i) -> key(i.price.id) {
+            val selected = i.price.id == selectedId
+            val speech = stringResource(R.string.dot_speech, i.price.candidate.amount.stripTrailingZeros().toPlainString(), name(i.price.candidate.currency))
+            val state = if (selectedId != null) stringResource(if (selected) R.string.state_selected else R.string.state_unselected) else i.price.lockState.word()
+            val label = stringResource(R.string.dot_convert)
+            Box(
+                Modifier.layout { m, c ->
+                    val p = m.measure(c)
+                    layout(p.width, p.height) { p.place((cx(i) - p.width / 2).roundToInt().coerceIn(0, maxOf(0, w - p.width)), (cy(i) - p.height / 2).roundToInt().coerceIn(0, maxOf(0, h - p.height))) }
+                }.size(target(i)).testTag("dot_$index")
+                    .semantics(mergeDescendants = true) { contentDescription = speech; state?.let { stateDescription = it } }
+                    .bargainClick(label, { onBargain(i) }) { onDot(i.price.id) },
+                contentAlignment = Alignment.Center,
+            ) { Dot(on(i), anyOn) }
+        }
     }
     // The raw read under each dot, very small. Not for the dot with the open popup: the popup shows it (D6-1 to D6-3).
     // In rank order, a label that would cover a placed label is not drawn; zoom in to see it (C10-2).
@@ -565,7 +694,7 @@ private fun ScanItem.tapInfo(selectedId: Int?, still: Boolean): TapInfo {
  * centered on the box. A verifying, locked, unsure or selected patch is drawn last.
  */
 @Composable
-private fun Replace(all: List<ScanItem>, fw: Int, fh: Int, zoom: Zoom, home: String, selectedId: Int?, still: Boolean, onTap: (Int) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Replace(all: List<ScanItem>, fw: Int, fh: Int, zoom: Zoom, home: String, selectedId: Int?, still: Boolean, onTap: (Int) -> Unit, onBargain: (ScanItem) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val w = constraints.maxWidth
     val h = constraints.maxHeight
     val (scale, dx, dy) = zoom.on(fit(w, h, fw, fh))
@@ -573,49 +702,51 @@ private fun Replace(all: List<ScanItem>, fw: Int, fh: Int, zoom: Zoom, home: Str
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    items.sortedBy { it.price.id == selectedId || it.price.lockState != LockState.NONE }.forEach { i ->
-        val t = i.tapInfo(selectedId, still)
-        val lock = i.price.lockState.takeIf { !still }
-        val selected = i.price.id == selectedId && still
-        val speech = i.speech(home)
-        val b = i.price.box
-        val pad = (b.bottom - b.top) * PATCH_PAD
-        val boxW = with(density) { ((b.right - b.left + 2 * pad) * scale).toDp() }
-        val ph = with(density) { ((b.bottom - b.top + 2 * pad) * scale).toDp() }
-        val maxSize = with(density) { (ph * PATCH_TEXT).toSp() }.let { if (it.value < MIN_PATCH_SP) MIN_PATCH_SP.sp else it }
-        val text = i.patchText(home)
-        // The patch grows wider (up to 2 times the box) so the text keeps the size of the original price (R29).
-        val textW = with(density) { measurer.measure(text, TextStyle(fontSize = maxSize, fontWeight = FontWeight.Bold)).size.width.toDp() }
-        val fade = ph * PATCH_FADE
-        val pw = (textW + fade * 2).coerceIn(boxW, boxW * PATCH_GROW)
-        // Too small for text: a dot keeps the original price visible. Zoom in and the patch shows (R27).
-        val tiny = ph < MIN_PATCH_H
-        Box(
-            Modifier.centerAt(dx + (b.left + b.right) / 2 * scale, dy + (b.top + b.bottom) / 2 * scale, w, h, clamp = false)
-                .size(maxOf(pw, MIN_TOUCH), maxOf(ph, MIN_TOUCH)).testTag("chip_${i.price.id}")
-                .semantics(mergeDescendants = true) { contentDescription = speech; t.state?.let { stateDescription = it } }
-                .clickable(onClickLabel = t.action) { onTap(i.price.id) },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (tiny) Dot(selected, false) else Box(Modifier.requiredSize(pw, ph)) {
-                Box(
-                    Modifier.fillMaxSize().feathered(i.paint?.let { Color(it.bg) } ?: colors.surfaceContainerHigh, with(density) { fade.toPx() }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text, Modifier.padding(horizontal = fade).clearAndSetSemantics {},
-                        style = TextStyle(color = i.paint?.let { Color(it.fg) } ?: colors.onSurface, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                        maxLines = 1, softWrap = false,
-                        autoSize = TextAutoSize.StepBased(minFontSize = MIN_PATCH_SP.sp, maxFontSize = maxSize, stepSize = 1.sp),
-                    )
-                }
-                val corner = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp)
-                if (selected) Box(corner.size(10.dp).clip(CircleShape).background(colors.primary).border(1.5.dp, Color.White, CircleShape))
-                when (lock) {
-                    LockState.VERIFYING -> CircularProgressIndicator({ i.price.lockProgress }, corner.size(16.dp).clearAndSetSemantics {}, color = Color.White, strokeWidth = 2.dp, trackColor = Color.Black.copy(alpha = BAR_SCRIM))
-                    LockState.LOCKED -> Badge("✓", colors.tertiary, corner)
-                    LockState.UNSURE -> Badge("!", colors.error, corner)
-                    else -> Unit
+    // A key per price: a hold keeps its price when the live list changes order during the hold (docs/CALC-FAILURES.md P1).
+    items.sortedBy { it.price.id == selectedId || it.price.lockState != LockState.NONE }.forEach { i -> key(i.price.id) {
+            val t = i.tapInfo(selectedId, still)
+            val lock = i.price.lockState.takeIf { !still }
+            val selected = i.price.id == selectedId && still
+            val speech = i.speech(home)
+            val b = i.price.box
+            val pad = (b.bottom - b.top) * PATCH_PAD
+            val boxW = with(density) { ((b.right - b.left + 2 * pad) * scale).toDp() }
+            val ph = with(density) { ((b.bottom - b.top + 2 * pad) * scale).toDp() }
+            val maxSize = with(density) { (ph * PATCH_TEXT).toSp() }.let { if (it.value < MIN_PATCH_SP) MIN_PATCH_SP.sp else it }
+            val text = i.patchText(home)
+            // The patch grows wider (up to 2 times the box) so the text keeps the size of the original price (R29).
+            val textW = with(density) { measurer.measure(text, TextStyle(fontSize = maxSize, fontWeight = FontWeight.Bold)).size.width.toDp() }
+            val fade = ph * PATCH_FADE
+            val pw = (textW + fade * 2).coerceIn(boxW, boxW * PATCH_GROW)
+            // Too small for text: a dot keeps the original price visible. Zoom in and the patch shows (R27).
+            val tiny = ph < MIN_PATCH_H
+            Box(
+                Modifier.centerAt(dx + (b.left + b.right) / 2 * scale, dy + (b.top + b.bottom) / 2 * scale, w, h, clamp = false)
+                    .size(maxOf(pw, MIN_TOUCH), maxOf(ph, MIN_TOUCH)).testTag("chip_${i.price.id}")
+                    .semantics(mergeDescendants = true) { contentDescription = speech; t.state?.let { stateDescription = it } }
+                    .bargainClick(t.action, { onBargain(i) }) { onTap(i.price.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (tiny) Dot(selected, false) else Box(Modifier.requiredSize(pw, ph)) {
+                    Box(
+                        Modifier.fillMaxSize().feathered(i.paint?.let { Color(it.bg) } ?: colors.surfaceContainerHigh, with(density) { fade.toPx() }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            text, Modifier.padding(horizontal = fade).clearAndSetSemantics {},
+                            style = TextStyle(color = i.paint?.let { Color(it.fg) } ?: colors.onSurface, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                            maxLines = 1, softWrap = false,
+                            autoSize = TextAutoSize.StepBased(minFontSize = MIN_PATCH_SP.sp, maxFontSize = maxSize, stepSize = 1.sp),
+                        )
+                    }
+                    val corner = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp)
+                    if (selected) Box(corner.size(10.dp).clip(CircleShape).background(colors.primary).border(1.5.dp, Color.White, CircleShape))
+                    when (lock) {
+                        LockState.VERIFYING -> CircularProgressIndicator({ i.price.lockProgress }, corner.size(16.dp).clearAndSetSemantics {}, color = Color.White, strokeWidth = 2.dp, trackColor = Color.Black.copy(alpha = BAR_SCRIM))
+                        LockState.LOCKED -> Badge("✓", colors.tertiary, corner)
+                        LockState.UNSURE -> Badge("!", colors.error, corner)
+                        else -> Unit
+                    }
                 }
             }
         }
@@ -661,8 +792,8 @@ private fun PhotoTools(pencil: Boolean, onPencil: () -> Unit, onGallery: () -> U
 
 /** Live: gallery, shutter, light, the hints and an error text. Still: the raw read of the selected chip, the photo check and Retake. */
 @Composable
-private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, notice: String?, sourceCode: String, onSettings: () -> Unit, onGallery: () -> Unit, modifier: Modifier) {
-    if (state.still == null) Column(modifier.fillMaxWidth().safeDrawingPadding().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSession?, notice: String?, sourceCode: String, onSettings: () -> Unit, onGallery: () -> Unit, onCalc: () -> Unit, onBargain: (ScanItem) -> Unit, modifier: Modifier) {
+    if (state.still == null) Column(modifier.fillMaxWidth().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         state.error?.let { Text(stringResource(R.string.panel_error, it), Modifier.padding(8.dp).testTag("panel_error"), color = Color.White) }
         when {
             notice != null -> Hint(stringResource(R.string.notice_country, sourceCode, Locale.Builder().setRegion(notice).build().displayCountry), "notice_country")
@@ -676,12 +807,15 @@ private fun BottomBar(state: ScanState, vm: ScanViewModel, session: CameraSessio
             RoundButton(R.drawable.ic_gallery, galleryLabel, "gallery", !state.capturing, false, Modifier.align(Alignment.CenterStart).padding(start = 32.dp), onClick = onGallery)
             RoundButton(R.drawable.ic_settings, stringResource(R.string.settings_title), "settings_button", true, false, Modifier.align(Alignment.CenterEnd).padding(end = 32.dp), onClick = onSettings)
         }
-    } else vm.settings.collectAsStateWithLifecycle().value.let { s -> Panel(state, s.homeCurrency, s.sensitivity, vm::setSensitivity, modifier) }
+        // The handle: a swipe up from here, or a tap, opens the calculator (O4).
+        val calcLabel = stringResource(R.string.calc_open)
+        Handle(calcLabel, "calc_open", Color.White.copy(alpha = CHIP_ALPHA), Modifier.padding(top = 4.dp), onCalc)
+    } else vm.settings.collectAsStateWithLifecycle().value.let { s -> Panel(state, s.homeCurrency, s.sensitivity, vm::setSensitivity, onBargain, modifier) }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSensitivity: (Sensitivity) -> Unit, modifier: Modifier) {
+private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSensitivity: (Sensitivity) -> Unit, onBargain: (ScanItem) -> Unit, modifier: Modifier) {
     val shown = state.items.firstOrNull { it.price.id == state.selectedId }
     val unclear = stringResource(R.string.currency_unclear)
     // The loading indicator shows while the app reads; the empty state shows when the photo has no price (docs/EXPRESSIVE-FAILURES.md L1, E1 to E5).
@@ -713,6 +847,13 @@ private fun Panel(state: ScanState, home: String, sensitivity: Sensitivity, onSe
                 if (empty) Text(stringResource(R.string.panel_suggest), Modifier.testTag("panel_suggest"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // Only the tile status (T12-6).
                 if (state.refining && !state.capturing && shown != null) Text(stringResource(R.string.photo_refining), Modifier.testTag("panel_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // The shown price to the calculator, in the same row, so the panel keeps its height (P7).
+            shown?.takeIf { state.error == null }?.let { s ->
+                FilledTonalButton({ onBargain(s) }, Modifier.heightIn(min = MIN_TOUCH).testTag("panel_bargain"), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                    Icon(painterResource(R.drawable.ic_calculator), null, Modifier.size(18.dp).clearAndSetSemantics {})
+                    Text(stringResource(R.string.calc_bargain), Modifier.padding(start = 8.dp))
+                }
             }
         }
         // The sensitivity on the photo, with its title: a change filters the photo prices again at once (Q7-1, T12-5).

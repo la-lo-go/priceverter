@@ -163,15 +163,16 @@ fun rememberCameraSession(onFrame: (() -> Bitmap) -> Unit, onError: (String) -> 
 
 /**
  * Full-screen preview (FILL_CENTER) bound to the lifecycle owner. The overlay uses the same center crop. Unbinds when the screen leaves.
- * While [analyzing] is false the camera is in standby: the preview runs, the frames are not analyzed (H1 to H7).
+ * While [analyzing] is false the camera is in standby: the preview runs, the frames are not analyzed (H1 to H7). While [running] is false the
+ * camera is unbound: no preview, no frames (docs/CALC-FAILURES.md O1).
  */
 @Composable
-fun CameraPreview(modifier: Modifier, session: CameraSession, analyzing: Boolean = true) {
+fun CameraPreview(modifier: Modifier, session: CameraSession, analyzing: Boolean = true, running: Boolean = true) {
     val owner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val view = remember(session) { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; controller = session.controller } }
-    DisposableEffect(owner, session) {
-        session.controller.bindToLifecycle(owner)
+    DisposableEffect(owner, session, running) {
+        if (running) session.controller.bindToLifecycle(owner)
         onDispose { session.controller.unbind() }
     }
     DisposableEffect(session, analyzing) { session.analyze(analyzing); onDispose {} }

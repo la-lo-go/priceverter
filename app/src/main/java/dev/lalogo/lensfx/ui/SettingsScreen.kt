@@ -60,7 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lalogo.lensfx.LensFxApp
 import dev.lalogo.lensfx.R
+import dev.lalogo.lensfx.data.CalcFocus
 import dev.lalogo.lensfx.data.PhotoRead
+import dev.lalogo.lensfx.data.SmallSize
+import dev.lalogo.lensfx.data.StartView
 import dev.lalogo.lensfx.data.Rounding
 import dev.lalogo.lensfx.data.Sensitivity
 import dev.lalogo.lensfx.data.Settings
@@ -77,10 +80,14 @@ private const val SOURCE = "source"
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
 private const val DAY = 24 * HOUR
+private val FEE_MAX = BigDecimal(20)
 
 private val SENSITIVITY_LABELS = mapOf(Sensitivity.LOW to R.string.sensitivity_low, Sensitivity.MEDIUM to R.string.sensitivity_medium, Sensitivity.HIGH to R.string.sensitivity_high)
 
 private val ROUNDING_LABELS = mapOf(Rounding.NEVER to R.string.rounding_never, Rounding.FROM_100 to R.string.rounding_from_100, Rounding.ALWAYS to R.string.rounding_always)
+private val START_LABELS = mapOf(StartView.CAMERA to R.string.start_camera, StartView.CALCULATOR to R.string.start_calculator, StartView.LAST to R.string.start_last)
+private val FOCUS_LABELS = mapOf(CalcFocus.TYPED to R.string.focus_typed, CalcFocus.PRICES to R.string.focus_prices, CalcFocus.HOME to R.string.focus_home)
+private val SMALL_LABELS = mapOf(SmallSize.NORMAL to R.string.small_normal, SmallSize.SMALL to R.string.small_small, SmallSize.TINY to R.string.small_tiny)
 private val PHOTO_READ_LABELS = mapOf(PhotoRead.FAST to R.string.photo_read_fast, PhotoRead.DETAILED to R.string.photo_read_detailed)
 
 /** A titled choice as one connected toggle group (E7-4): rounding, photo reading (C10-5, R34). */
@@ -158,6 +165,7 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
     var editingMin by rememberSaveable { mutableStateOf(false) }
+    var editingFee by rememberSaveable { mutableStateOf(false) }
     val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?" }
     BackHandler(onBack = onBack)
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
@@ -184,6 +192,12 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
                             trailingContent = { Switch(settings.forceOffline, null) },
                             colors = rowColors,
                         )
+                        ListItem(
+                            { Text(stringResource(R.string.settings_fee)) },
+                            Modifier.clickable(role = Role.Button) { editingFee = true }.testTag("setting_fee"),
+                            supportingContent = { Text(settings.fee?.let { stringResource(R.string.fee_value, it.stripTrailingZeros().toPlainString()) } ?: stringResource(R.string.settings_min_none)) },
+                            colors = rowColors,
+                        )
                         Text(ratesStatus(rates, settings.forceOffline), Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("rates_status"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SettingsGroup(R.string.group_detection, R.string.settings_sensitivity_hint) {
@@ -197,6 +211,13 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
                         )
                         Choice(R.string.settings_rounding, Rounding.entries, settings.rounding, ROUNDING_LABELS, "rounding") { scope.launch { repo.setRounding(it) } }
                         Choice(R.string.settings_photo_read, PhotoRead.entries, settings.photoRead, PHOTO_READ_LABELS, "photo_read") { scope.launch { repo.setPhotoRead(it) } }
+                    }
+                    SettingsGroup(R.string.group_calculator, R.string.settings_calc_note) {
+                        Choice(R.string.settings_start_view, StartView.entries, settings.startView, START_LABELS, "start_view") { scope.launch { repo.setStartView(it) } }
+                        Choice(R.string.settings_calc_focus, CalcFocus.entries, settings.calcFocus, FOCUS_LABELS, "calc_focus") { scope.launch { repo.setCalcFocus(it) } }
+                        Choice(R.string.settings_calc_small, SmallSize.entries, settings.calcSmall, SMALL_LABELS, "calc_small") { scope.launch { repo.setCalcSmall(it) } }
+                        SwitchRow(R.string.settings_calc_tap, R.string.settings_calc_tap_hint, settings.calcTapEdit, "switch_calc_tap") { on -> scope.launch { repo.setCalcTapEdit(on) } }
+                        SwitchRow(R.string.settings_auto_powers, R.string.settings_auto_powers_hint, settings.autoPowers, "switch_auto_powers") { on -> scope.launch { repo.setAutoPowers(on) } }
                     }
                     SettingsGroup(R.string.group_appearance) {
                         ListItem(
@@ -223,7 +244,8 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
         }
     }
     if (showPrivacy) PrivacyDialog { showPrivacy = false }
-    if (editingMin) MinAmountDialog(settings.minAmount, { value -> editingMin = false; scope.launch { repo.setMinAmount(value) } }) { editingMin = false }
+    if (editingMin) NumberDialog(R.string.settings_min_amount, R.string.settings_min_hint, R.string.min_amount_field, "min", settings.minAmount, null, { value -> editingMin = false; scope.launch { repo.setMinAmount(value) } }) { editingMin = false }
+    if (editingFee) NumberDialog(R.string.settings_fee, R.string.settings_fee_hint, R.string.fee_field, "fee", settings.fee, FEE_MAX, { value -> editingFee = false; scope.launch { repo.setFee(value) } }) { editingFee = false }
     picking?.let { which ->
         val source = container.sourceOf(settings)
         val current = if (which == HOME) settings.homeCurrency else source
@@ -248,23 +270,36 @@ fun SettingsScreen(initial: Settings, onBack: () -> Unit) {
     }
 }
 
-/** Minimum price (docs/SETTINGS-FAILURES.md D5-1, D5-2). A comma is a decimal point. Empty clears. A negative or wrong value cannot be saved. */
+/** A switch row: title, hint and the switch at the end (docs/CALC-FAILURES.md F2, F7, T3). */
 @Composable
-private fun MinAmountDialog(current: BigDecimal?, onSave: (BigDecimal?) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(current?.toPlainString().orEmpty()) }
+private fun SwitchRow(title: Int, hint: Int, on: Boolean, tag: String, onChange: (Boolean) -> Unit) = ListItem(
+    { Text(stringResource(title)) },
+    Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange).testTag(tag),
+    supportingContent = { Text(stringResource(hint)) },
+    trailingContent = { Switch(on, null) },
+    colors = rowColors,
+)
+
+/**
+ * One number: the minimum price (docs/SETTINGS-FAILURES.md D5-1, D5-2) or the fee (docs/CALC-FAILURES.md E5, E6). A comma is a decimal point.
+ * Empty clears. A negative, wrong or too large value (over [max]) cannot be saved. The tags are `<tag>_field` and `<tag>_save`.
+ */
+@Composable
+private fun NumberDialog(title: Int, hint: Int, label: Int, tag: String, current: BigDecimal?, max: BigDecimal?, onSave: (BigDecimal?) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current?.stripTrailingZeros()?.toPlainString().orEmpty()) }
     val value = text.trim().replace(',', '.').toBigDecimalOrNull()
-    val valid = text.isBlank() || (value != null && value.signum() >= 0)
+    val valid = text.isBlank() || (value != null && value.signum() >= 0 && (max == null || value <= max))
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton({ onSave(value) }, Modifier.testTag("min_save"), enabled = valid) { Text(stringResource(R.string.action_save)) } },
+        confirmButton = { TextButton({ onSave(value) }, Modifier.testTag("${tag}_save"), enabled = valid) { Text(stringResource(R.string.action_save)) } },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-        title = { Text(stringResource(R.string.settings_min_amount)) },
+        title = { Text(stringResource(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.settings_min_hint))
+                Text(stringResource(hint))
                 OutlinedTextField(
-                    text, { text = it }, Modifier.testTag("min_field"),
-                    label = { Text(stringResource(R.string.min_amount_field)) }, singleLine = true, isError = !valid,
+                    text, { text = it }, Modifier.testTag("${tag}_field"),
+                    label = { Text(stringResource(label)) }, singleLine = true, isError = !valid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             }
