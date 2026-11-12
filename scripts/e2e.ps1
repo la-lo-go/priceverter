@@ -1,4 +1,5 @@
-# One command E2E run. Starts the emulator if needed, runs the tests, pulls artifacts.
+# One command E2E run. Starts the emulator if needed, runs the tests, pulls artifacts. -Class runs one test class only.
+param([string]$Class)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $sdk = 'C:\Android\sdk'
@@ -30,7 +31,8 @@ while ((& $adb -s $serial shell getprop sys.boot_completed).Trim() -ne '1') {
 
 $env:ANDROID_SERIAL = $serial
 Push-Location $root
-try { & "$root\gradlew.bat" connectedDebugAndroidTest; $code = $LASTEXITCODE } finally { Pop-Location }
+$only = @(if ($Class) { "-Pandroid.testInstrumentationRunnerArguments.class=$Class" })
+try { & "$root\gradlew.bat" connectedDebugAndroidTest @only; $code = $LASTEXITCODE } finally { Pop-Location }
 
 $out = Join-Path $root ("e2e-artifacts\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -41,5 +43,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-settings/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-a11y/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-real/. $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e-calc/. $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e-bargain/. $out | Out-Null
 Write-Host "Artifacts: $out"
 exit $code
