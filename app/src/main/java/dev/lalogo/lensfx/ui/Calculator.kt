@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import dev.lalogo.lensfx.data.CalcFocus
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -76,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.LineHeightStyle
 import dev.lalogo.lensfx.R
 import dev.lalogo.lensfx.calc.CalcEntry
+import dev.lalogo.lensfx.calc.amountOf
 import dev.lalogo.lensfx.calc.display
 import dev.lalogo.lensfx.calc.evaluate
 import dev.lalogo.lensfx.calc.format
@@ -94,6 +99,7 @@ private val CALC_SIDE_HEIGHT = 56.dp
 private val CALC_SWAP_WIDTH = 56.dp
 private const val KEYPAD_WEIGHT = 1.35f
 private const val VALUE_DECIMALS = 10
+private const val PERCENT = 100
 private const val BIG_SP = 64
 private const val MIN_SHRINK = 0.4f
 
@@ -107,7 +113,7 @@ private val LINE_GAP = 12.dp
 val CalcEntrySaver = listSaver<CalcEntry, String?>({ listOf(it.expr, it.after, it.before, it.bottom.toString()) }) { CalcEntry(it[0].orEmpty(), it[1], it[2], it[3] == "true") }
 
 /** Decimals of a currency (F1). A code with no decimals rule (XAU) uses 2. */
-private fun digitsOf(code: String) = runCatching { Currency.getInstance(code).defaultFractionDigits }.getOrDefault(2).takeIf { it >= 0 } ?: 2
+internal fun digitsOf(code: String) = runCatching { Currency.getInstance(code).defaultFractionDigits }.getOrDefault(2).takeIf { it >= 0 } ?: 2
 
 private enum class Tone { DIGIT, OP, CLEAR, CAMERA, EQUALS }
 
@@ -138,6 +144,9 @@ fun Calculator(
     onClose: () -> Unit,
     onSettings: () -> Unit,
     onShowing: (Boolean) -> Unit,
+    onOffer: (String, Double) -> Unit,
+    onNewBargain: () -> Unit,
+    onBargainMode: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     var swapped by remember(settings.calcSwapped) { mutableStateOf(settings.calcSwapped) }
@@ -154,6 +163,8 @@ fun Calculator(
     val sub = value?.takeIf { hasOps(entry.expr) }?.let { v -> "= " + format(v, 0, VALUE_DECIMALS, settings.autoPowers) }
     val other = when {
         value == null -> stringResource(R.string.calc_error)
+        // Zero is zero in every currency, also with no rates yet (Z1).
+        value == 0.0 -> "0"
         result == null -> "?"
         else -> format(result, if (result == round(result)) 0 else digits, digits, settings.autoPowers)
     }
@@ -177,33 +188,63 @@ fun Calculator(
     // The seller reads the prices currency: the typed amount, or the conversion when the user types on the home line (W1, W2).
     val forSeller = if (typedCode == source) value else result
     var showing by rememberSaveable { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
     // The caller turns its swipe off while the seller screen shows, so a drag on it moves nothing (W8).
     val sellerShown = showing && forSeller != null
     DisposableEffect(sellerShown) { onShowing(sellerShown); onDispose { onShowing(false) } }
+    // Bargain mode: "=" saves the seller value as the next offer, rounded to its currency; the same value two times in a row is saved once (H1, M2).
+    val equals = {
+        onEntry(entry.total())
+        val last = settings.bargain?.takeIf { it.currency == source }?.offers?.lastOrNull()
+        forSeller?.takeIf { settings.calcBargain && it > 0 }?.let { BigDecimal.valueOf(it).setScale(digitsOf(source), RoundingMode.HALF_UP).toDouble() }
+            ?.takeIf { it != last }?.let { onOffer(source, it) }
+        Unit
+    }
     Surface(modifier, color = MaterialTheme.colorScheme.surface) {
         Box {
             Column(Modifier.fillMaxWidth().safeDrawingPadding().testTag("calc_screen")) {
-                CalcTop(onSettings, onClose, { showing = true }.takeIf { forSeller != null && entry.expr.isNotEmpty() })
-                CalcLines(lines, onLine, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp))
+                CalcTop(onSettings, onClose, { showing = true }.takeIf { forSeller != null && entry.expr.isNotEmpty() }, settings.calcBargain, onBargainMode)
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(LINE_GAP, Alignment.CenterVertically), horizontalAlignment = Alignment.End,
+                ) {
+                    // The amounts take the space that is left: the bar is measured first, so it always fits (L10).
+                    CalcLines(lines, onLine, Modifier.weight(1f).fillMaxWidth())
+                    if (settings.calcBargain) {
+                        // A discount on a plain price (D1 to D4); the amount is rounded to the decimals of its currency.
+                        val discountOf = { p: Int -> onEntry(CalcEntry(amountOf((value ?: 0.0) * (PERCENT - p) / PERCENT, digitsOf(typedCode)), bottom = entry.bottom)) }
+                            .takeIf { !hasOps(entry.expr) && (value ?: 0.0) > 0 }
+                        // An offer goes on the prices line: the bottom line when the order is swapped (H3).
+                        BargainBar(discountOf, settings.bargain, source, { onEntry(CalcEntry(amountOf(it, digitsOf(source)), bottom = swapped)) }) { history = true }
+                    }
+                }
                 CalcSides(top, bottom, turns, { onPick(!swapped) }, { onPick(swapped) }, swap)
-                Keypad(keys(entry, onEntry, onClose), Modifier.weight(KEYPAD_WEIGHT).fillMaxWidth().padding(16.dp))
+                Keypad(keys(entry, onEntry, onClose, equals), Modifier.weight(KEYPAD_WEIGHT).fillMaxWidth().padding(16.dp))
             }
             ShowScreen(showing, forSeller, source, digitsOf(source)) { showing = false }
+            // "New bargain" closes the sheet: the user goes back to the calculator to start (H4).
+            if (history) BargainHistory(settings.bargain, settings.pastBargains, { onNewBargain(); history = false }) { history = false }
         }
     }
 }
 
 /**
- * The top row: settings in the start corner (O9), in the middle the same handle as on the camera (O10), and "show to the seller" in the end
+ * The top row: settings and the bargain mode in the start corner (O9, M1), in the middle the same handle as on the camera (O10), and "show to the seller" in the end
  * corner (W1). [onShow] is null when there is nothing to show (W3).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CalcTop(onSettings: () -> Unit, onClose: () -> Unit, onShow: (() -> Unit)?) = Box(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) {
+private fun CalcTop(onSettings: () -> Unit, onClose: () -> Unit, onShow: (() -> Unit)?, bargain: Boolean, onBargain: (Boolean) -> Unit) = Box(Modifier.fillMaxWidth().padding(horizontal = EDGE, vertical = 4.dp)) {
     val label = stringResource(R.string.settings_title)
     val showLabel = stringResource(R.string.calc_show)
-    FilledTonalIconButton(onSettings, modifier = Modifier.size(MIN_TOUCH).testTag("calc_settings").semantics { contentDescription = label }, shapes = IconButtonDefaults.shapes()) {
-        Icon(painterResource(R.drawable.ic_settings), null, Modifier.clearAndSetSemantics {})
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalIconButton(onSettings, modifier = Modifier.size(MIN_TOUCH).testTag("calc_settings").semantics { contentDescription = label }, shapes = IconButtonDefaults.shapes()) {
+            Icon(painterResource(R.drawable.ic_settings), null, Modifier.clearAndSetSemantics {})
+        }
+        val bargainLabel = stringResource(R.string.calc_bargain_mode)
+        FilledIconToggleButton(bargain, onBargain, shapes = IconButtonDefaults.toggleableShapes(), modifier = Modifier.size(MIN_TOUCH).testTag("calc_bargain_mode").semantics { contentDescription = bargainLabel }) {
+            Icon(painterResource(R.drawable.ic_handshake), null, Modifier.clearAndSetSemantics {})
+        }
     }
     Handle(stringResource(R.string.calc_close), "calc_handle", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.Center), onClose)
     FilledTonalIconButton(
@@ -213,35 +254,40 @@ private fun CalcTop(onSettings: () -> Unit, onClose: () -> Unit, onShow: (() -> 
 }
 
 /**
- * A number on one line, up to [maxSp]: smaller when long, down to 40 %, then cut at the start (F8, B1, B5).
+ * A number on one line, up to [maxSp]: smaller when long or when the height is short, down to 40 %, then cut at the start (F8, B1, B5, L10).
  */
 @Composable
-private fun Number(text: String, color: Color, tag: String, maxSp: Int, bold: Boolean) = BasicText(
+private fun Number(text: String, color: Color, tag: String, maxSp: Int, bold: Boolean, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    // The automatic size fits the width only: the height that is left caps the size, so a short screen does not cut the digits (L10).
+    val fit = with(LocalDensity.current) { (maxHeight / NUMBER_LINE).toSp().value }.coerceAtMost(maxSp.toFloat())
+    BasicText(
     text, Modifier.fillMaxWidth().testTag(tag),
     style = TextStyle(
         color = color, textAlign = TextAlign.End, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
         lineHeight = NUMBER_LINE.em, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
     ),
     maxLines = 1, overflow = TextOverflow.StartEllipsis, softWrap = false,
-    autoSize = TextAutoSize.StepBased(minFontSize = (maxSp * MIN_SHRINK).sp, maxFontSize = maxSp.sp, stepSize = 1.sp),
+    autoSize = TextAutoSize.StepBased(minFontSize = minOf(maxSp * MIN_SHRINK, fit).sp, maxFontSize = fit.sp, stepSize = 1.sp),
 )
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CalcLines(lines: Lines, onLine: ((Boolean) -> Unit)?, modifier: Modifier) =
     Column(modifier, verticalArrangement = Arrangement.spacedBy(LINE_GAP, Alignment.CenterVertically), horizontalAlignment = Alignment.End) {
-        Slot(lines, true, "calc_top", onLine?.let { { it(false) } }) { it.top }
-        Slot(lines, false, "calc_bottom", onLine?.let { { it(true) } }) { it.bottom }
+        // Each line gets at most half of the height, so the code under the bottom number is never cut (L10).
+        Slot(lines, true, "calc_top", onLine?.let { { it(false) } }, Modifier.weight(1f, fill = false)) { it.top }
+        Slot(lines, false, "calc_bottom", onLine?.let { { it(true) } }, Modifier.weight(1f, fill = false)) { it.bottom }
     }
 
 /** One line in its place. On a swap the top value moves down and the bottom value moves up: they change places (L3). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Slot(lines: Lines, top: Boolean, tag: String, onTap: (() -> Unit)?, pick: (Lines) -> Line) {
+private fun Slot(lines: Lines, top: Boolean, tag: String, onTap: (() -> Unit)?, modifier: Modifier, pick: (Lines) -> Line) {
     val dir = if (top) 1 else -1
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
     AnimatedContent(
-        lines, Modifier.fillMaxWidth(), contentKey = { it.swapped }, label = tag,
+        lines, modifier.fillMaxWidth(), contentKey = { it.swapped }, label = tag, contentAlignment = if (top) Alignment.BottomEnd else Alignment.TopEnd,
         transitionSpec = { ((slideInVertically(spec) { it * dir } + fadeIn()) togetherWith (slideOutVertically(spec) { it * dir } + fadeOut())).using(SizeTransform(clip = false)) },
     ) { CalcLine(pick(it), top, tag, onTap) }
 }
@@ -262,8 +308,12 @@ private fun CalcLine(l: Line, top: Boolean, tag: String, onTap: (() -> Unit)?) {
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val parts = listOf<@Composable () -> Unit>(
-            { Number(l.text.ifEmpty { "0" }, if (!l.typed) colors.primary else if (l.text.isEmpty()) colors.onSurfaceVariant else colors.onSurface, tag, l.maxSp, !l.typed) },
+        // The code and the "= value" line are measured first; the number takes the height that is left (L10).
+        val parts = listOf<@Composable ColumnScope.() -> Unit>(
+            {
+                val color = if (!l.typed) colors.primary else if (l.text.isEmpty()) colors.onSurfaceVariant else colors.onSurface
+                Number(l.text.ifEmpty { "0" }, color, tag, l.maxSp, !l.typed, Modifier.weight(1f, fill = false))
+            },
             { l.value?.let { Text(it, Modifier.testTag("calc_value"), style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant, maxLines = 1) } },
             {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -319,7 +369,7 @@ private fun androidx.compose.foundation.layout.RowScope.Side(code: String, i: In
  * "=" turns the amount into its value (K19). The camera key goes back to the camera (O5).
  */
 @Composable
-private fun keys(entry: CalcEntry, onEntry: (CalcEntry) -> Unit, onClose: () -> Unit): List<List<CalcKey>> {
+private fun keys(entry: CalcEntry, onEntry: (CalcEntry) -> Unit, onClose: () -> Unit, onEquals: () -> Unit): List<List<CalcKey>> {
     val sep = DecimalFormatSymbols.getInstance().decimalSeparator
     fun digit(d: Char) = CalcKey("calc_key_$d", d.toString(), Tone.DIGIT) { onEntry(entry.key(d)) }
     @Composable fun op(c: Char, label: String, tag: String, desc: Int) = CalcKey(tag, label, Tone.OP, stringResource(desc)) { onEntry(entry.key(c)) }
@@ -337,7 +387,7 @@ private fun keys(entry: CalcEntry, onEntry: (CalcEntry) -> Unit, onClose: () -> 
             CalcKey("calc_key_dot", sep.toString(), Tone.DIGIT, stringResource(R.string.calc_point)) { onEntry(entry.key('.')) },
             digit('0'),
             CalcKey("calc_del", "", Tone.DIGIT, stringResource(R.string.calc_delete), R.drawable.ic_backspace) { onEntry(entry.delete()) },
-            CalcKey("calc_equals", "=", Tone.EQUALS, stringResource(R.string.calc_equals)) { onEntry(entry.total()) },
+            CalcKey("calc_equals", "=", Tone.EQUALS, stringResource(R.string.calc_equals), onTap = onEquals),
         ),
     )
 }

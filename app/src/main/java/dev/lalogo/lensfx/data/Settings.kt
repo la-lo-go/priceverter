@@ -14,6 +14,7 @@ import java.util.Currency
 import java.util.Locale
 
 private const val RECENT_MAX = 5
+private const val PAST_MAX = 30
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -66,6 +67,9 @@ data class Settings(
     val startView: StartView = StartView.CAMERA,
     val lastCalc: Boolean = false,
     val fee: BigDecimal? = null,
+    val calcBargain: Boolean = false,
+    val bargain: Bargain? = null,
+    val pastBargains: List<Bargain> = emptyList(),
 ) {
     /** A home amount is the plain conversion times this factor: the bank or card fee (docs/CALC-FAILURES.md E1, E2). */
     val feeFactor get() = 1 + (fee?.toDouble() ?: 0.0) / 100
@@ -104,6 +108,9 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     private val startView = stringPreferencesKey("start_view")
     private val lastCalc = booleanPreferencesKey("last_calc")
     private val fee = stringPreferencesKey("fee_percent")
+    private val calcBargainKey = booleanPreferencesKey("calc_bargain")
+    private val bargainNow = stringPreferencesKey("bargain_now")
+    private val bargainsPast = stringPreferencesKey("bargains_past")
 
     val defaults = Settings(defaultHome, null, false, ThemeMode.SYSTEM)
 
@@ -130,6 +137,9 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
             p[startView]?.let { v -> StartView.entries.firstOrNull { it.name == v } } ?: StartView.CAMERA,
             p[lastCalc] ?: false,
             p[fee]?.toBigDecimalOrNull(),
+            p[calcBargainKey] ?: false,
+            p[bargainNow]?.let(Bargain::decode),
+            Bargain.decodeAll(p[bargainsPast]),
         )
     }
 
@@ -182,6 +192,25 @@ class SettingsRepository(private val store: DataStore<Preferences>, private val 
     suspend fun setDisplayMode(value: DisplayMode) = write { it[mode] = value.name }
 
     suspend fun setSensitivity(value: Sensitivity) = write { it[sensitivity] = value.name }
+
+    /** A saved offer in [currency]. An offer in another currency than the current bargain starts a new bargain (H1, H5). */
+    suspend fun addOffer(currency: String, amount: Double, now: Long = System.currentTimeMillis()) = write { p ->
+        val current = p[bargainNow]?.let(Bargain::decode)
+        if (current != null && current.currency != currency) p.archive(current)
+        val base = current?.takeIf { it.currency == currency } ?: Bargain(currency, now, emptyList())
+        p[bargainNow] = base.copy(offers = base.offers + amount).encode()
+    }
+
+    /** Bargain mode: "=" saves the offer, and the discounts and the offers show (M1 to M4). */
+    suspend fun setCalcBargain(on: Boolean) = write { it[calcBargainKey] = on }
+
+    /** "New": the current bargain goes to the past bargains (H4). */
+    suspend fun newBargain() = write { p -> p[bargainNow]?.let(Bargain::decode)?.let { p.archive(it) }; p.remove(bargainNow) }
+
+    /** The newest past bargain first, at most 30 (H8). An empty bargain is not kept. */
+    private fun androidx.datastore.preferences.core.MutablePreferences.archive(b: Bargain) {
+        if (b.offers.isNotEmpty()) this[bargainsPast] = (listOf(b) + Bargain.decodeAll(this[bargainsPast])).take(PAST_MAX).joinToString(";") { it.encode() }
+    }
 
     /** Null or zero clears the fee (E1). The dialog allows 0 to 20 only (E5). */
     suspend fun setFee(value: BigDecimal?) = write { p -> value?.takeIf { it.signum() > 0 }?.let { p[fee] = it.toPlainString() } ?: p.remove(fee) }

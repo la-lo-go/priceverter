@@ -36,19 +36,28 @@ data class CalcEntry(val expr: String = "", val after: String? = null, val befor
     /** "=": the amount becomes its value, for example "12×3" becomes "36". No operator or an error: no change (K19, K20). */
     fun total(): CalcEntry {
         val v = evaluate(expr)?.takeIf { hasOps(expr) } ?: return this
-        return CalcEntry(BigDecimal(v).round(MathContext(TOTAL_DIGITS)).stripTrailingZeros().toPlainString().take(MAX_LEN), bottom = bottom)
+        return CalcEntry(amountOf(BigDecimal.valueOf(v).round(MathContext(TOTAL_DIGITS))), bottom = bottom)
     }
 
     /** The old result, rounded to [digits], becomes the amount. Two swaps with no edit give the first amount again (S1, S2, S4). */
     fun swap(result: Double?, digits: Int): CalcEntry {
         if (result == null || expr.isEmpty()) return this
-        val next = if (after == expr && before != null) before else BigDecimal(result).setScale(digits, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+        val next = if (after == expr && before != null) before else amountOf(result, digits)
         return CalcEntry(next, next, expr, bottom)
     }
 
     /** A tap on the other line: the user types there now, from the value it showed (T1 to T4). */
     fun moveTo(bottomLine: Boolean, result: Double?, digits: Int) = if (bottomLine == bottom) this else swap(result, digits).copy(bottom = bottomLine)
 }
+
+/**
+ * [v] as a typed amount: plain text, or with ×10ˣ when the plain text is longer than 40 characters, so the keys still work (K11, D2).
+ * `BigDecimal.valueOf` keeps the decimal value of a double: 9.595 rounds to 9.60, not 9.59.
+ */
+fun amountOf(v: BigDecimal): String = v.stripTrailingZeros().let { b -> b.toPlainString().takeIf { it.length <= MAX_LEN } ?: b.round(MathContext(TOTAL_DIGITS)).toString().replace("E+", "E") }
+
+/** [v] rounded to [digits] decimals, as a typed amount. */
+fun amountOf(v: Double, digits: Int) = amountOf(BigDecimal.valueOf(v).setScale(digits, RoundingMode.HALF_UP))
 
 /** The binary operator at [i]: `+ * /`, or a `-` after a digit or a point. */
 private fun String.isOp(i: Int) = this[i] in OPS && (this[i] != '-' || (i > 0 && (this[i - 1].isDigit() || this[i - 1] == '.')))

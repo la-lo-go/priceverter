@@ -172,3 +172,55 @@ The calculator has no fractions and no format key. They do not help to bargain (
 | E6 | The device uses a comma as decimal sign. | "1,5" is 1.5 %. |
 | E7 | The fee changes. | The shown prices and the calculator update at once. |
 | E8 | The price is already in the home currency. | No fee: the fee is only for payments in another currency. The camera and the calculator show the same value. |
+
+## Zero (Z)
+
+| # | Failure | Result |
+|---|---|---|
+| Z1 | The amount is empty or 0, and the rates are not loaded or a rate is missing. | The other line shows 0, not "?". Zero is zero in every currency. |
+
+## Bargain mode (M)
+
+The bargain tools show only in bargain mode, so the plain calculator has no extra buttons (changed after a review with the user).
+
+| # | Failure | Result |
+|---|---|---|
+| M1 | The user taps the handshake toggle in the top start corner (tag `calc_bargain_mode`). | Bargain mode turns on or off. The choice is saved. Off: no discounts and no offers line. |
+| M2 | Bargain mode is on and the user taps "=". | "=" works as before (K19) and saves the seller value as the next offer (H1). |
+| M3 | Bargain mode is off and the user taps "=". | No offer is saved. |
+| M4 | TalkBack is on. | The toggle is "Bargain mode", on or off. |
+
+## Discounts (D)
+
+| # | Failure | Result |
+|---|---|---|
+| D1 | Bargain mode is on and the user types a plain price (no operator) larger than 0. | A row of chips shows just under the two amounts: −5 %, −10 %, −20 %, −30 % (tags `calc_disc_5` to `calc_disc_30`). |
+| D2 | The user taps a chip. | The typed amount becomes the price less that percent, rounded to the decimals of its currency: 300 and −20 % gives 240; 10.10 and −5 % gives 9.60 (decimal rounding, not binary). The swap memory is cleared. |
+| D3 | The amount is empty, 0, an expression or an error. | No chips. |
+| D4 | The user taps a chip two times. | Each tap takes the percent from the new amount (300, 240, 192). |
+| D5 | A large font makes the chips wider than the screen. | The chips scroll sideways. No chip is cut. |
+
+## Bargain history (H)
+
+| # | Failure | Result |
+|---|---|---|
+| H1 | Bargain mode is on and the user taps "=". | The seller value (the amount in the prices currency, W1, W2), rounded to its currency, goes to the end of the current bargain. The same value two times in a row is saved once. A value of 0 or no value is not saved. |
+| H2 | The bargain has offers. | One light line under the amounts: "300 ↓180 ↑250 +39 %". Each step has its arrow; down is in the primary color, up in the error color. The last offer is bold. Only the last step has its change in percent (tag `offer_change`). |
+| H3 | The user taps an offer (tag `offer_<index>`). | Its amount goes on the prices line. An offer in another currency than the prices currency cannot be tapped. |
+| H4 | The user taps "New bargain" (tag `calc_bargain_new`) at the top of the history sheet. | The current bargain goes to the past bargains. The offers line shows the hint again. |
+| H5 | The prices currency changed since the first offer. | The next offer starts a new bargain. The old one goes to the past bargains. The old offers keep the decimals of their own currency. |
+| H6 | The user taps the small history button at the end of the offers line (tag `calc_bargain_history`). | A sheet opens. The current bargain is a card (tag `bargain_now`): its last offer large, the offers before it small, the total change and a chart. The past bargains are short rows (tags `bargain_item_<index>`), newest first: date, first and last offer, total change, small chart. A chart shows only for 2 offers or more. |
+| H7 | There is no bargain. | The offers line shows the hint (tag `bargain_hint`). The sheet says that there is no bargain yet (tag `bargain_none`). |
+| H8 | More than 30 past bargains. | The oldest go. |
+| H9 | The app stops or the process dies. | The current bargain and the past bargains are saved. |
+| H10 | The stored text is broken: no offer, NaN, Infinity, a wrong code. | The broken bargain is ignored. No crash. |
+| H11 | Many offers. | The line scrolls sideways and shows the newest offer. |
+| H12 | A change rounds to 0 %. | It shows "0 %", in the plain text color. |
+| H13 | A whole amount larger than 2 147 483 647 (VND, IDR). | It shows no decimals. |
+
+## Layout (L10)
+
+| # | Failure | Result |
+|---|---|---|
+| L10 | A small screen (360 × 640 dp) in bargain mode. | The bar under the amounts is measured first. The two amounts take the space that is left and get smaller (B1). Nothing is cut. |
+| L11 | An amount is longer than 40 characters after a discount, "=" or a swap. | The amount is written with ×10ˣ, so the keys still work. The value stays correct. |
