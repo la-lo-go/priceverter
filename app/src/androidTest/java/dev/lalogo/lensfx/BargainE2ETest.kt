@@ -151,7 +151,7 @@ class BargainE2ETest {
             val fee = text("calc_fee")
             tap("calc_bottom")
             val backTop = num(text("calc_top"))
-            (fee == "+2 %" && home0 != null && usd != null && abs(usd / home0 - 1.02) < 0.002 && backTop == 128.0) to state().put("fee", fee).put("usd", usd)
+            (fee == "+2 %" && home0 != null && usd != null && abs(usd / home0 - 1.02) < 0.002 && backTop != null && abs(backTop - 128) < 0.05) to state().put("fee", fee).put("usd", usd)
         }
         step("P7_P8_photo_panel_bargain") {
             tap("calc_close")

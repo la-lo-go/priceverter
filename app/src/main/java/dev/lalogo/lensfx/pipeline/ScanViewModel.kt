@@ -399,6 +399,12 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setCalcSwapped(on: Boolean) { viewModelScope.launch { container.settingsRepository.setCalcSwapped(on) } }
 
+    fun addOffer(currency: String, amount: Double) { viewModelScope.launch { container.settingsRepository.addOffer(currency, amount) } }
+
+    fun setCalcBargain(on: Boolean) { viewModelScope.launch { container.settingsRepository.setCalcBargain(on) } }
+
+    fun newBargain() { viewModelScope.launch { container.settingsRepository.newBargain() } }
+
     fun setLastCalc(on: Boolean) { viewModelScope.launch { container.settingsRepository.setLastCalc(on) } }
 
     fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }

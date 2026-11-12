@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lalogo.lensfx.calc.CalcEntry
+import dev.lalogo.lensfx.calc.amountOf
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -195,7 +196,6 @@ private val POPUP_GAP = 8.dp
 /** A swipe up of a third of the screen, or a fling, opens the calculator (docs/CALC-FAILURES.md O1, O2). */
 private const val CALC_OPEN_AT = 0.33f
 private const val CALC_FLING = 1_000f
-private const val CALC_MAX = 40
 private const val HALF = 0.5f
 
 /** A converted price. From [from] up it has no decimals (setting "Round converted prices", docs/SCAN-FAILURES.md C10-5, REAL-IMAGES R29). */
@@ -304,7 +304,7 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
         val code = i.price.candidate.currency
         if (code != null && code != source && code != settings.homeCurrency) vm.setSource(code)
         // The prices line is the bottom line when the order is swapped; the home line is the other one.
-        entry = CalcEntry(i.price.candidate.amount.stripTrailingZeros().toPlainString().take(CALC_MAX), bottom = settings.calcSwapped != (code == settings.homeCurrency))
+        entry = CalcEntry(amountOf(i.price.candidate.amount), bottom = settings.calcSwapped != (code == settings.homeCurrency))
         popup = null
         settle(true)
     }
@@ -344,7 +344,7 @@ fun ScanScreen(frames: FrameSource? = null, intro: Boolean = false, shared: Uri?
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = calcAt() }.background(Color.Black.copy(alpha = LABEL_SCRIM)))
                 Calculator(
                     source, settings.homeCurrency, rates, settings, entry, { entry = it }, { prices -> picking = if (prices) SOURCE else HOME },
-                    vm::setCalcSwapped, { settle(false) }, onSettings, { selling = it },
+                    vm::setCalcSwapped, { settle(false) }, onSettings, { selling = it }, vm::addOffer, vm::newBargain, vm::setCalcBargain,
                     Modifier.fillMaxSize().graphicsLayer { translationY = (1 - calcAt()) * size.height },
                 )
             }

@@ -158,4 +158,12 @@
     <string name="show_close">Close</string>
     <string name="calc_bargain">Bargain</string>
     <string name="calc_bargain_action">Bargain in calculator</string>
+    <string name="calc_disc">−%1$d %%</string>
+    <string name="calc_bargain_new">New bargain</string>
+    <string name="calc_bargain_mode">Bargain mode</string>
+    <string name="bargain_hint">Type a price, then = saves it as an offer</string>
+    <string name="bargain_earlier">Earlier</string>
+    <string name="calc_bargain_history">Bargain history</string>
+    <string name="bargain_none">No bargain yet. In bargain mode, = saves each price.</string>
+    <string name="bargain_now">Now</string>
 </resources>

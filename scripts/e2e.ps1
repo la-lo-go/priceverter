@@ -45,5 +45,6 @@ New-Item -ItemType Directory -Force $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-real/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-calc/. $out | Out-Null
 & $adb -s $serial pull /data/local/tmp/lensfx-e2e-bargain/. $out | Out-Null
+& $adb -s $serial pull /data/local/tmp/lensfx-e2e-history/. $out | Out-Null
 Write-Host "Artifacts: $out"
 exit $code
