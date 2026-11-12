@@ -260,7 +260,10 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun fail(message: String) = _state.update { it.copy(capturing = false, error = message) }
 
-    private fun convert(p: TrackedPrice) = p.candidate.currency?.let { container.rates.value?.convert(p.candidate.amount.toDouble(), it, settings.value.homeCurrency) }
+    /** The home price, with the bank or card fee. A price already in the home currency has no fee (docs/CALC-FAILURES.md E2, E8). */
+    private fun convert(p: TrackedPrice) = p.candidate.currency?.let { code ->
+        container.rates.value?.convert(p.candidate.amount.toDouble(), code, settings.value.homeCurrency)?.let { if (code == settings.value.homeCurrency) it else it * settings.value.feeFactor }
+    }
 
     fun reportError(message: String) = _state.update { it.copy(error = message) }
 
@@ -393,6 +396,10 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
         val home = settings.value.homeCurrency
         viewModelScope.launch { container.settingsRepository.setPair(shown, home) }
     }
+
+    fun setCalcSwapped(on: Boolean) { viewModelScope.launch { container.settingsRepository.setCalcSwapped(on) } }
+
+    fun setLastCalc(on: Boolean) { viewModelScope.launch { container.settingsRepository.setLastCalc(on) } }
 
     fun setHome(code: String) { viewModelScope.launch { container.settingsRepository.setHome(code) } }
 }

@@ -54,12 +54,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by repo.settings.collectAsStateWithLifecycle(initial)
             var inSettings by rememberSaveable { mutableStateOf(false) }
+            // The start view comes from the settings read before the first frame (docs/CALC-FAILURES.md V1 to V4).
+            var calcOpen by rememberSaveable { mutableStateOf(initial.startsInCalc) }
             LensFxTheme(settings.theme) {
                 val dark = settings.theme.isDark()
                 LaunchedEffect(dark) { enableEdgeToEdge(if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)) }
                 // The intro flag comes from the settings read before the first frame, so the dialog does not flash (M8-8). Test images skip it (M8-7).
                 val intro = !settings.introSeen && intent.getBooleanExtra("show_intro", frames == null)
-                PermissionGate { if (inSettings) SettingsScreen(settings) { inSettings = false } else ScanScreen(frames, intro, shared) { inSettings = true } }
+                PermissionGate { if (inSettings) SettingsScreen(settings) { inSettings = false } else ScanScreen(frames, intro, shared, calcOpen, { calcOpen = it }) { inSettings = true } }
             }
         }
     }
