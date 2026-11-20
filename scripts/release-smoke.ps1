@@ -6,7 +6,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $sdk = 'C:\Android\sdk'
 $adb = "$sdk\platform-tools\adb.exe"
 $serial = 'emulator-5554'
-$pkg = 'dev.lalogo.lensfx'
+$pkg = 'dev.lalogo.priceverter'
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr' }
 $env:ANDROID_HOME = $sdk
 if (-not (& $adb devices | Select-String "^$serial\s+device$")) { throw "$serial is not running." }
@@ -42,7 +42,7 @@ try {
     & $adb -s $serial shell pm grant $pkg android.permission.CAMERA
     & $adb -s $serial shell input keyevent 82
     & $adb -s $serial logcat -c
-    & $adb -s $serial shell am start -W -n "$pkg/.MainActivity" *> $null
+    & $adb -s $serial shell am start -W -n "$pkg/dev.lalogo.lensfx.MainActivity" *> $null
     Start-Sleep -Seconds 12
     $checks.processAlive = [bool](& $adb -s $serial shell pidof $pkg)
     # Other apps may run on the emulator. Check only the lines of the app process, and fatal blocks of this package.

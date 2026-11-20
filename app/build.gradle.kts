@@ -12,7 +12,9 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.lalogo.lensfx"
+        applicationId = "dev.lalogo.priceverter"
+        // The test package keeps the old name: the test manifest and the retarget task use it.
+        testApplicationId = "dev.lalogo.lensfx.test"
         minSdk = 35
         targetSdk = 36
         versionCode = 2

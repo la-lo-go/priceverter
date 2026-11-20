@@ -12,7 +12,7 @@ import org.junit.Test
 import java.io.File
 import java.math.BigDecimal
 
-private const val REAL_PKG = "dev.lalogo.lensfx"
+private const val REAL_PKG = "dev.lalogo.priceverter"
 private const val REAL_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-real"
 private const val REAL_WAIT = 30_000L
 private const val REAL_SETTLE_MS = 6_000L
@@ -31,7 +31,7 @@ class RealImagesE2ETest {
         device.executeShellCommand("am force-stop $REAL_PKG")
         device.executeShellCommand("pm clear $REAL_PKG")
         device.executeShellCommand("pm grant $REAL_PKG android.permission.CAMERA")
-        device.executeShellCommand("am start --activity-clear-task -n $REAL_PKG/.MainActivity --es test_image $image")
+        device.executeShellCommand("am start --activity-clear-task -n $REAL_PKG/dev.lalogo.lensfx.MainActivity --es test_image $image")
         device.wait(Until.hasObject(By.res("shutter")), REAL_WAIT)
         // A slow emulator can show the app late.
         val end = System.currentTimeMillis() + REAL_WAIT

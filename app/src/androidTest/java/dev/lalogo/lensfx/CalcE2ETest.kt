@@ -13,7 +13,7 @@ import java.io.File
 import java.text.DecimalFormatSymbols
 import kotlin.math.abs
 
-private const val CALC_PKG = "dev.lalogo.lensfx"
+private const val CALC_PKG = "dev.lalogo.priceverter"
 private const val CALC_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-calc"
 private const val CALC_WAIT = 8_000L
 private const val CALC_SETTLE_MS = 700L
@@ -64,7 +64,7 @@ class CalcE2ETest {
 
     private fun launch() {
         instr.context.startActivity(
-            Intent(Intent.ACTION_MAIN).setClassName(CALC_PKG, "$CALC_PKG.MainActivity").putExtra("test_image", "02_cn_yuan_word.png").putExtra("show_intro", false)
+            Intent(Intent.ACTION_MAIN).setClassName(CALC_PKG, "dev.lalogo.lensfx.MainActivity").putExtra("test_image", "02_cn_yuan_word.png").putExtra("show_intro", false)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         find("shutter", 30_000L)
