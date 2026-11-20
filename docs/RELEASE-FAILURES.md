@@ -12,8 +12,13 @@ This list comes before the code (project rule). Each item maps to `app/build.gra
 | 6 | The debug-only class `AssetFrameSource` is in the release APK. The class is in `src/debug`. | The class is absent. The release check searches the dex files for the class name. The code loads it by reflection and falls back to `null`. R8 must not keep it, and the app must not need it. |
 | 7 | Resource shrinking removes `assets/rates-seed.json`. Assets are not resources, so the shrinker must not touch them. | The APK has the file. The release check lists the file and its size. |
 | 8 | The seed task needs the network and the build is offline. | The task uses the fallback seed. The build does not fail. |
-| 9 | The release APK is not signed. The device refuses to install it. | The property `-PlocalReleaseSign=true` signs with the debug keystore. This is for local checks only. The repository has no keystore and no password. |
-| 10 | The signing property leaks to a real release. | Without the property, the APK stays unsigned. No real signing config exists in the project. |
+| 9 | The release APK is not signed. The device refuses to install it. | The property `-PlocalReleaseSign=true` signs with the debug keystore for local checks. The upload key signs when its four values exist. The repository has no keystore and no password. |
+| 10 | The signing property leaks to a real release. | The release workflow never sets `localReleaseSign`. Google Play rejects a bundle signed with a debug key. |
+| 16 | One of the four upload key values is missing. Gradle signs with a half config and fails late. | Gradle creates the release signing config only when all four values exist. Else the build stays unsigned. |
+| 17 | The tag and `versionName` differ. The GitHub release and the Play release have different versions. | The workflow stops before the build when the tag is not `v<versionName>`. |
+| 18 | `versionCode` did not increase. Google Play rejects the bundle. | `publish.py` stops on the API error and discards the edit. The GitHub release already exists: delete it, fix the version, push a new tag. |
+| 19 | The changelog file for the `versionCode` is missing or too long. | `publish.py` stops before it opens an edit. |
+| 20 | A keystore or a Play key enters git. | `.gitignore` has `keystore.properties`, `*.jks` and `*.keystore`. The workflow writes the keys to the runner temp folder only. |
 | 11 | A missing keep rule causes a crash only at launch or at scan, not at build time. | The smoke test installs the APK, launches it, opens the scan screen, and reads the logcat for `FATAL EXCEPTION`, `AndroidRuntime`, `ClassNotFoundException` and `NoSuchMethodException`. |
 | 12 | The app process dies after the launch without a visible error. | The smoke test checks that the process is alive after the wait time. |
 | 13 | The smoke test uses the wrong device (a physical device is also connected). | The script always passes `-s emulator-5554`. It stops when the emulator is absent. |

@@ -5,3 +5,6 @@ local.properties
 *.iml
 e2e-artifacts/
 .kotlin/
+keystore.properties
+*.jks
+*.keystore

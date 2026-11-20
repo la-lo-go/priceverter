@@ -1,0 +1,1 @@
+First test release. Point the camera at a price tag to see the price in your home currency. Works offline.

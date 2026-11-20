@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag "v<versionName>" (for example v0.3.0) to build, sign and publish a release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Check that the tag is the versionName
+        run: |
+          name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          [ "$GITHUB_REF_NAME" = "v$name" ] || { echo "Tag $GITHUB_REF_NAME is not v$name."; exit 1; }
+
+      - name: Write the upload key and the Play key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LENSFX_KEYSTORE_BASE64 }}
+          PLAY_JSON_KEY: ${{ secrets.LENSFX_PLAY_JSON_KEY }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "$PLAY_JSON_KEY" > "$RUNNER_TEMP/play.json"
+
+      - name: Build the signed bundle and APK
+        env:
+          LENSFX_KEYSTORE_FILE: ${{ runner.temp }}/upload.jks
+          LENSFX_KEYSTORE_PASSWORD: ${{ secrets.LENSFX_KEYSTORE_PASSWORD }}
+          LENSFX_KEY_ALIAS: ${{ secrets.LENSFX_KEY_ALIAS }}
+          LENSFX_KEY_PASSWORD: ${{ secrets.LENSFX_KEY_PASSWORD }}
+        run: ./gradlew :app:bundleRelease :app:assembleRelease
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/bundle/release/app-release.aab "priceverter-$GITHUB_REF_NAME.aab"
+          cp app/build/outputs/apk/release/app-release.apk "priceverter-$GITHUB_REF_NAME.apk"
+          gh release create "$GITHUB_REF_NAME" "priceverter-$GITHUB_REF_NAME.aab" "priceverter-$GITHUB_REF_NAME.apk" --generate-notes
+
+      - name: Upload to Google Play (internal testing, draft)
+        env:
+          LENSFX_PLAY_JSON_KEY: ${{ runner.temp }}/play.json
+        run: uv run tools/play/publish.py --track internal --upload
