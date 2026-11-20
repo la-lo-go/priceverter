@@ -1,6 +1,15 @@
 import java.net.URL
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Properties
+
+// Release signing values come from the git-ignored root keystore.properties file, else from LENSFX_KEYSTORE_FILE,
+// LENSFX_KEYSTORE_PASSWORD, LENSFX_KEY_ALIAS and LENSFX_KEY_PASSWORD (the release workflow sets these).
+val keystoreProperties = Properties().apply { rootProject.file("keystore.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
+fun signingValue(property: String, environment: String): String? = keystoreProperties.getProperty(property)?.takeIf(String::isNotBlank) ?: System.getenv(environment)?.takeIf(String::isNotBlank)
+val releaseSigning = listOf(
+    "storeFile" to "LENSFX_KEYSTORE_FILE", "storePassword" to "LENSFX_KEYSTORE_PASSWORD", "keyAlias" to "LENSFX_KEY_ALIAS", "keyPassword" to "LENSFX_KEY_PASSWORD",
+).map { (p, e) -> signingValue(p, e) }.takeIf { values -> values.all { it != null } }?.filterNotNull()
 
 plugins {
     alias(libs.plugins.android.application)
@@ -22,13 +31,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    releaseSigning?.let { (file, storePass, alias, keyPass) ->
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(file)
+            storePassword = storePass
+            keyAlias = alias
+            keyPassword = keyPass
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Local check only: sign with the debug keystore when -PlocalReleaseSign=true. No real signing config exists.
-            if (providers.gradleProperty("localReleaseSign").orNull == "true") signingConfig = signingConfigs.getByName("debug")
+            // -PlocalReleaseSign=true signs with the debug keystore for local checks. Else the upload key signs, when its values exist.
+            signingConfig = if (providers.gradleProperty("localReleaseSign").orNull == "true") signingConfigs.getByName("debug") else signingConfigs.findByName("release")
         }
     }
 
