@@ -14,7 +14,7 @@ import java.util.Currency
 import java.util.Locale
 import java.util.regex.Pattern
 
-private const val SET_PKG = "dev.lalogo.lensfx"
+private const val SET_PKG = "dev.lalogo.priceverter"
 private const val SET_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-settings"
 private const val SET_WAIT = 30_000L
 private const val SET_SETTLE_MS = 2_500L
@@ -54,7 +54,7 @@ class SettingsE2ETest {
         device.executeShellCommand("pm clear $SET_PKG")
         device.executeShellCommand("pm grant $SET_PKG android.permission.CAMERA")
         instr.context.startActivity(
-            Intent(Intent.ACTION_MAIN).setClassName(SET_PKG, "$SET_PKG.MainActivity").putExtra("test_image", "02_cn_yuan_word.png")
+            Intent(Intent.ACTION_MAIN).setClassName(SET_PKG, "dev.lalogo.lensfx.MainActivity").putExtra("test_image", "02_cn_yuan_word.png")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         val defaultHome = runCatching { Currency.getInstance(Locale.getDefault()).currencyCode }.getOrDefault("EUR")

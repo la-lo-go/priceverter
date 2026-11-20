@@ -16,7 +16,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
-private const val A11Y_PKG = "dev.lalogo.lensfx"
+private const val A11Y_PKG = "dev.lalogo.priceverter"
 private const val A11Y_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-a11y"
 private const val A11Y_IMAGE = "02_cn_yuan_word.png"
 private const val MIN_DP = 48
@@ -98,7 +98,7 @@ class A11yE2ETest {
             sh("pm clear $A11Y_PKG")
             sh("pm grant $A11Y_PKG android.permission.CAMERA")
             instr.context.startActivity(
-                Intent(Intent.ACTION_MAIN).setClassName(A11Y_PKG, "$A11Y_PKG.MainActivity").putExtra("test_image", A11Y_IMAGE)
+                Intent(Intent.ACTION_MAIN).setClassName(A11Y_PKG, "dev.lalogo.lensfx.MainActivity").putExtra("test_image", A11Y_IMAGE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             )
             val chip = device.wait(Until.findObject(By.res(java.util.regex.Pattern.compile("chip_[0-9]+"))), 30_000L)

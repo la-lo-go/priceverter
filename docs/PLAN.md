@@ -4,7 +4,7 @@
 The user travels (example: China). The user points the camera at a price tag. The app finds the number and the currency. The app converts the price to the home currency (example: EUR) and shows it on the screen. Below the result, the app shows the raw value it read and a confidence level. The app works with no internet. OCR runs on the device. Exchange rates come from a cache. With a network, the app refreshes the rates.
 
 Project folder: `C:\dev\lensfx`.
-Package and application ID: `dev.lalogo.lensfx`.
+Application ID: `dev.lalogo.priceverter`. Kotlin namespace: `dev.lalogo.lensfx`.
 
 ## Rules for the project (copy to `CLAUDE.md` in the project folder)
 - Write all docs and plans in ASD-STE100 Simplified Technical English.

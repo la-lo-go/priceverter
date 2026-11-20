@@ -1,7 +1,7 @@
 # LensFX
 
 Android app. Camera reads price tags, detects currency, converts to home currency. Works offline.
-Application ID and package: `dev.lalogo.lensfx`. Full plan: `docs/PLAN.md`.
+Application ID: `dev.lalogo.priceverter`. Kotlin namespace and test package: `dev.lalogo.lensfx`. Full plan: `docs/PLAN.md`.
 
 ## Rules
 - Write all docs and plans in ASD-STE100 Simplified Technical English.

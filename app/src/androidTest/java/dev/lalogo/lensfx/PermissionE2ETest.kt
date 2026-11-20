@@ -15,7 +15,7 @@ import org.junit.runner.Description
 import java.io.File
 import java.util.regex.Pattern
 
-private const val PKG = "dev.lalogo.lensfx"
+private const val PKG = "dev.lalogo.priceverter"
 private const val WAIT = 8_000L
 private const val ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e"
 private val results = mutableListOf<String>()
@@ -56,7 +56,7 @@ class PermissionE2ETest {
     private fun text(t: String) = device.wait(Until.findObject(By.text(t)), WAIT)
 
     private fun intent() = Intent(Intent.ACTION_MAIN)
-        .setClassName(PKG, "$PKG.MainActivity")
+        .setClassName(PKG, "dev.lalogo.lensfx.MainActivity")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         .putExtra("show_intro", false)
 

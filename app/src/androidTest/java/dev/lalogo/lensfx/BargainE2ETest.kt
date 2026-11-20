@@ -14,7 +14,7 @@ import java.io.File
 import java.util.regex.Pattern
 import kotlin.math.abs
 
-private const val BAR_PKG = "dev.lalogo.lensfx"
+private const val BAR_PKG = "dev.lalogo.priceverter"
 private const val BAR_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-bargain"
 private const val BAR_WAIT = 8_000L
 private const val BAR_SETTLE_MS = 700L
@@ -83,7 +83,7 @@ class BargainE2ETest {
         device.executeShellCommand("pm clear $BAR_PKG")
         device.executeShellCommand("pm grant $BAR_PKG android.permission.CAMERA")
         instr.context.startActivity(
-            Intent(Intent.ACTION_MAIN).setClassName(BAR_PKG, "$BAR_PKG.MainActivity").putExtra("test_image", "02_cn_yuan_word.png").putExtra("show_intro", false)
+            Intent(Intent.ACTION_MAIN).setClassName(BAR_PKG, "dev.lalogo.lensfx.MainActivity").putExtra("test_image", "02_cn_yuan_word.png").putExtra("show_intro", false)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         val home0 = chipHome()

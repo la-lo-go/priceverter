@@ -17,7 +17,7 @@ import org.junit.Test
 import java.io.File
 import java.util.regex.Pattern
 
-private const val SCAN_PKG = "dev.lalogo.lensfx"
+private const val SCAN_PKG = "dev.lalogo.priceverter"
 private const val SCAN_ARTIFACT_DIR = "/data/local/tmp/lensfx-e2e-scan"
 private const val CHIP_WAIT = 30_000L
 private const val SETTLE_MS = 2_500L
@@ -43,7 +43,7 @@ class ScanE2ETest {
         // A shell start is not blocked by the background-activity-start rules (the first scenario can run while the launcher is in front).
         // A system overlay (for example the assistant popup left by an earlier test) can hold the focus. Dismiss it and start again.
         repeat(3) {
-            device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image $image")
+            device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/dev.lalogo.lensfx.MainActivity --es test_image $image")
             if (device.wait(Until.hasObject(By.pkg(SCAN_PKG)), 8_000L)) return
             device.pressBack()
             device.pressHome()
@@ -122,7 +122,7 @@ class ScanE2ETest {
         device.executeShellCommand("am force-stop $SCAN_PKG")
         device.executeShellCommand("pm clear $SCAN_PKG")
         device.executeShellCommand("pm grant $SCAN_PKG android.permission.CAMERA")
-        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity")
+        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/dev.lalogo.lensfx.MainActivity")
         val r = JSONObject()
         // First start with the camera: the hint with an arrow (docs/EXPRESSIVE-FAILURES.md I1).
         val intro = device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)
@@ -151,7 +151,7 @@ class ScanE2ETest {
     fun intro_once() {
         launch("02_cn_yuan_word.png")
         device.executeShellCommand("am force-stop $SCAN_PKG")
-        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
+        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/dev.lalogo.lensfx.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
         val r = JSONObject()
         r.put("intro", device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)?.text ?: JSONObject.NULL)
         r.put("shutterUsable", device.hasObject(By.res("shutter")))
@@ -159,7 +159,7 @@ class ScanE2ETest {
         device.findObject(By.res("intro_hint"))?.click()
         r.put("hiddenAfterTap", device.wait(Until.gone(By.res("intro_hint")), 5_000L))
         device.executeShellCommand("am force-stop $SCAN_PKG")
-        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
+        device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/dev.lalogo.lensfx.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
         device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
         Thread.sleep(SETTLE_MS)
         r.put("introAgain", device.hasObject(By.res("intro_hint")))
@@ -349,7 +349,7 @@ class ScanE2ETest {
         val src = File(instr.context.cacheDir, "shared.png").apply { instr.context.assets.open("testimages/07_eu_499.png").use { i -> outputStream().use { i.copyTo(it) } } }
         val uri = androidx.core.content.FileProvider.getUriForFile(instr.context, "dev.lalogo.lensfx.test.files", src)
         instr.context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_SEND).setClassName(SCAN_PKG, "$SCAN_PKG.MainActivity").setType("image/png")
+            android.content.Intent(android.content.Intent.ACTION_SEND).setClassName(SCAN_PKG, "dev.lalogo.lensfx.MainActivity").setType("image/png")
                 .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra("show_intro", false)
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
