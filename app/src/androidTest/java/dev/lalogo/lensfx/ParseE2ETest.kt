@@ -76,6 +76,10 @@ class ParseE2ETest {
             "THB 120" to (parsePrices(listOf("THB 120")).singleOrNull()?.currency == "THB"),
             "TOP 10 is noise" to parsePrices(listOf("TOP 10 deals")).isEmpty(),
             "JP bare 1,980" to (parsePrices(listOf("1,980"), ParseContext(country = "JP")).singleOrNull()?.currency == "JPY"),
+            // A fixed source wins over the script, the country and any mark.
+            "fixed CNY: ¥ on kana in JP" to (parsePrices(listOf("セール ¥128"), ParseContext(country = "JP", sourceCurrency = "CNY", script = "JP", chosen = true)).singleOrNull()?.currency == "CNY"),
+            "fixed CNY: 128円" to (parsePrices(listOf("128円"), ParseContext(sourceCurrency = "CNY", chosen = true)).singleOrNull()?.currency == "CNY"),
+            "fixed CNY: \$12.50" to (parsePrices(listOf("\$12.50"), ParseContext(sourceCurrency = "CNY", chosen = true)).singleOrNull()?.currency == "CNY"),
         )
         val reviewOk = review.values.all { it }
         val passed = results.count { it.getBoolean("pass") }

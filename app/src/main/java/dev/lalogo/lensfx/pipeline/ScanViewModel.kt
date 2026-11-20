@@ -169,7 +169,7 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
             ?: currencyOfCountry(base.script) ?: detected
         frame?.takeIf { it != s.homeCurrency }?.let { detected = it }
         val marked = first.count { d -> d.candidate.raw.any { c -> !c.isDigit() && c !in ".," } } >= MARKED_MIN
-        return base.copy(sourceCurrency = s.sourceCurrency ?: frame ?: container.sourceOf(s), marked = marked)
+        return base.copy(sourceCurrency = s.sourceCurrency ?: frame ?: container.sourceOf(s), marked = marked, chosen = s.sourceCurrency != null)
     }
 
     private fun detections(lines: List<OcrLine>, minQuality: Float = 0f, minAmount: BigDecimal? = null, ctx: ParseContext = context(lines)): List<Detection> {

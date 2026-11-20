@@ -8,8 +8,9 @@ import java.util.Locale
 /**
  * [script] is the country of the script of the frame (JP for kana, CN for Han with no kana), from [scriptCountry] (docs/REAL-IMAGES.md R1).
  * [marked] is true when the frame has 3 or more prices with a currency mark: then a lone bare number is not a price (R22).
+ * [chosen] is true when the user fixed [sourceCurrency]: every price takes it, whatever the mark, script or country.
  */
-data class ParseContext(val country: String? = null, val sourceCurrency: String? = null, val script: String? = null, val marked: Boolean = false)
+data class ParseContext(val country: String? = null, val sourceCurrency: String? = null, val script: String? = null, val marked: Boolean = false, val chosen: Boolean = false)
 
 data class PriceCandidate(
     val amount: BigDecimal,
@@ -66,8 +67,8 @@ fun scriptCountry(texts: List<String>): String? = when {
     else -> null
 }
 
-/** The script, the network country or the source says that "¥" is the likely mark (R10, R12). */
-private fun ParseContext.yenContext() = listOfNotNull(script, country?.uppercase()).any { it in COUNTRY_YEN } || sourceCurrency?.uppercase() in COUNTRY_YEN.values
+/** A fixed source decides alone. Else the script, the network country or the source says that "¥" is the likely mark (R10, R12). */
+private fun ParseContext.yenContext() = if (chosen) sourceCurrency?.uppercase() in COUNTRY_YEN.values else listOfNotNull(script, country?.uppercase()).any { it in COUNTRY_YEN } || sourceCurrency?.uppercase() in COUNTRY_YEN.values
 
 /** NFKC, joined thousands, then the glyph fix: "¥" from a letter in a yen context, else "$" from "S" (failure 35, R10, R12, R13). */
 private fun normalize(text: String, ctx: ParseContext): String {
@@ -81,6 +82,7 @@ private fun Char.latin() = this in 'A'..'Z' || this in 'a'..'z'
 
 fun parsePrices(lines: List<String>, ctx: ParseContext = ParseContext()): List<PriceCandidate> =
     lines.flatMap { parseLine(normalize(it, ctx), ctx) }
+        .map { if (ctx.chosen) it.copy(currency = ctx.sourceCurrency, ambiguous = false) else it }
         .let { all -> all.filterNot { it.currency == null && all.any { m -> m.currency != null && m.amount.compareTo(it.amount) == 0 } } }
         // One decimal digit is a cut read ("€4,2" of "€4,25", R35). A currency with no minor unit never has decimals: "¥52,80" is a cut "¥52,800" (R25).
         .filterNot { it.amount.scale() == 1 }
