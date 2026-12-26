@@ -20,7 +20,7 @@ The Play API cannot fill in these forms. These are the proposed answers.
 
 | Form | Answer |
 |---|---|
-| Privacy policy | The public URL of `app/src/main/res/raw/privacy_policy.txt`. The repository is private, so the text needs a public page. |
+| Privacy policy | https://github.com/la-lo-go/priceverter/blob/main/app/src/main/res/raw/privacy_policy.txt (the repository must be public). |
 | App access | All features are available without special access. |
 | Ads | No ads. |
 | Content rating | Category: utility. All answers: no. |
