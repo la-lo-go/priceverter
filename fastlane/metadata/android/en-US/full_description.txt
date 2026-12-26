@@ -1,0 +1,26 @@
+Priceverter reads price tags with your camera and shows the prices in your currency. Point your phone at a tag and see the converted price on top of it.
+
+It is made for travel. Text recognition runs on your phone, and the last exchange rates are saved, so it works with no connection.
+
+READ PRICES
+
+- Live conversion on the price tag, with many prices at the same time.
+- Detects the currency from the symbol, the code, the word or the language of the tag. You can also choose it.
+- Take a photo, or open one from your gallery, to read small or distant prices.
+- Not sure about a price? Priceverter tells you, so you can check it.
+- Reads Latin, Chinese and Japanese price tags.
+
+BARGAIN
+
+- Hold a price to open it in the calculator. Type an offer in either currency.
+- Show your offer to the seller in large numbers on the full screen.
+- Discount buttons, and a history of the offers of each bargain.
+- Add your bank or card fee to see what you really pay.
+
+PRIVATE
+
+- Your photos and the camera image stay on your phone.
+- No account and no ads.
+- No location permission.
+
+The exchange rates are reference rates, not bank rates. Your bank or card can use a different rate.

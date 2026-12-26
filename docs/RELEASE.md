@@ -34,7 +34,7 @@ The failure list is in `docs/RELEASE-FAILURES.md`.
 3. Commit, then push the tag `v<versionName>`.
 
 The workflow `.github/workflows/release.yml` builds the signed bundle and APK.
-It attaches both to a GitHub release. Then `tools/play/publish.py` uploads the bundle to the internal testing track as a draft.
+It attaches both to a GitHub release. Then `tools/play/publish.py` publishes the store listing and uploads the bundle to the internal testing track as a draft.
 Open Play Console to roll out the draft.
 
 The workflow needs these repository secrets:
@@ -43,4 +43,6 @@ The workflow needs these repository secrets:
 - `LENSFX_PLAY_JSON_KEY`: the JSON key of the service account with release access to the app.
 
 To check an upload locally, run `uv run tools/play/publish.py`. Without `--upload`, it discards the edit.
+Use `--skip-bundle` to publish the listing only, and `--skip-listing` to publish the bundle only.
+The listing files, the forms and the path to production are in `docs/STORE.md`.
 The Play API cannot create an app. Create the app in Play Console and upload the first bundle by hand.

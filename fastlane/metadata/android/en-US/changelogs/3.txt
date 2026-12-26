@@ -1,0 +1,1 @@
+Clearer privacy policy: it now explains the diagnostic data of the Google ML Kit library.

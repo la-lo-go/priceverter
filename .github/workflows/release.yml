@@ -52,7 +52,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "priceverter-$GITHUB_REF_NAME.apk"
           gh release create "$GITHUB_REF_NAME" "priceverter-$GITHUB_REF_NAME.aab" "priceverter-$GITHUB_REF_NAME.apk" --generate-notes
 
-      - name: Upload to Google Play (internal testing, draft)
+      - name: Upload the listing and the bundle to Google Play (internal testing, draft)
         env:
           LENSFX_PLAY_JSON_KEY: ${{ runner.temp }}/play.json
         run: uv run tools/play/publish.py --track internal --upload
