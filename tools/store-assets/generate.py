@@ -29,7 +29,6 @@ SCALE = 4  # Draw large, then reduce: smooth edges.
 CAPTIONS = (
     ("02_cn_yuan_word_live", "Prices in your currency"),
     ("shelf_live", "Many prices at once"),
-    ("shelf_photo", "Take a photo to compare"),
     ("01_P1_hold_price_opens_calculator", "Bargain in two currencies"),
     ("02_W1_W4_show_to_seller", "Show your offer"),
     ("08_H1_H2_equals_saves_offers", "Follow each offer"),
