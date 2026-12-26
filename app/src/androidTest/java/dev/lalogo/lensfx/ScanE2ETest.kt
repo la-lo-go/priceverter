@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import org.json.JSONArray
@@ -126,7 +127,7 @@ class ScanE2ETest {
         val r = JSONObject()
         // First start with the camera: the hint with an arrow (docs/EXPRESSIVE-FAILURES.md I1).
         val intro = device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)
-        r.put("intro", intro?.text ?: JSONObject.NULL)
+        r.put("intro", introText(intro) ?: JSONObject.NULL)
         device.takeScreenshot(File(dir, "camera_intro.png"))
         device.findObject(By.res("intro_hint"))?.click()
         val shutter = device.wait(Until.findObject(By.res("shutter")), CHIP_WAIT)
@@ -153,7 +154,7 @@ class ScanE2ETest {
         device.executeShellCommand("am force-stop $SCAN_PKG")
         device.executeShellCommand("am start --activity-clear-task -n $SCAN_PKG/dev.lalogo.lensfx.MainActivity --es test_image 02_cn_yuan_word.png --ez show_intro true")
         val r = JSONObject()
-        r.put("intro", device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)?.text ?: JSONObject.NULL)
+        r.put("intro", introText(device.wait(Until.findObject(By.res("intro_hint")), CHIP_WAIT)) ?: JSONObject.NULL)
         r.put("shutterUsable", device.hasObject(By.res("shutter")))
         device.takeScreenshot(File(dir, "intro.png"))
         device.findObject(By.res("intro_hint"))?.click()
@@ -179,8 +180,8 @@ class ScanE2ETest {
         type("JPY")
         device.wait(Until.findObject(By.res("fav_JPY")), 5_000L)?.click()
         Thread.sleep(500L)
-        device.pressBack()
-        device.findObject(By.res("bar_source"))?.click()
+        closePicker()
+        device.wait(Until.findObject(By.res("bar_source")), 5_000L)?.click()
         r.put("favoriteShown", device.wait(Until.findObject(By.res("currency_fav_JPY")), 5_000L) != null)
         device.takeScreenshot(File(dir, "favorites_picker.png"))
         device.findObject(By.res("fav_JPY"))?.click()
@@ -204,6 +205,12 @@ class ScanE2ETest {
         publish()
         assertTrue("empty: $r", r.optBoolean("shutter") && r.optBoolean("suggest"))
     }
+
+    /** The hint is a clickable surface: its text is on the child node. */
+    private fun introText(hint: UiObject2?) = hint?.let { it.text ?: it.children.firstNotNullOfOrNull { c -> c.text } }
+
+    /** Back closes the keyboard first when it is open, so press Back until the picker is gone. */
+    private fun closePicker() = repeat(3) { if (device.hasObject(By.res("currency_search"))) { device.pressBack(); device.wait(Until.gone(By.res("currency_search")), 1_500L) } }
 
     private fun nodes(n: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = if (n == null) emptySequence() else sequence {
         yield(n)
@@ -244,18 +251,20 @@ class ScanE2ETest {
         device.findObject(By.res("bar_source"))?.click()
         device.wait(Until.findObject(By.res("currency_auto")), 5_000L)?.click()
         Thread.sleep(SETTLE_MS)
-        r.put("autoDetected", desc("bar_source")?.contains("detected") == true)
+        // The open picker hides the pill from the node tree: read the pair before it opens.
+        val pair = Regex("""Prices in (\w+).*converted to (\w+)""")
+        val pill = desc("bar_source").orEmpty()
+        val before = pair.find(pill)?.destructured
+        r.put("autoDetected", "detected" in pill)
         device.findObject(By.res("bar_source"))?.click()
         device.wait(Until.findObject(By.res("side_home")), 5_000L)?.click()
         Thread.sleep(800L)
         r.put("homeSideNoAuto", device.hasObject(By.res("currency_search")) && !device.hasObject(By.res("currency_auto")))
         device.takeScreenshot(File(dir, "topbar_home_side.png"))
         // Swap (W1, W2): the two codes of the pill change places.
-        val pair = Regex("""Prices in (\w+).*converted to (\w+)""")
-        val before = pair.find(desc("bar_source").orEmpty())?.destructured
         device.findObject(By.res("side_swap"))?.click()
         Thread.sleep(SETTLE_MS)
-        device.pressBack()
+        closePicker()
         Thread.sleep(800L)
         val after = pair.find(desc("bar_source").orEmpty())?.destructured
         r.put("swapped", before != null && after != null && before.component1() == after.component2() && before.component2() == after.component1())
