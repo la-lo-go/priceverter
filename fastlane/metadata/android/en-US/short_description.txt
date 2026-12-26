@@ -1,0 +1,1 @@
+Point the camera at a price tag. See the price in your currency. Works offline.

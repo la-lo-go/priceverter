@@ -1,6 +1,32 @@
-The camera image is processed on your device. It never leaves your device.
-Priceverter downloads only exchange rates. It sends no personal data.
-There is no account and there are no analytics.
-Priceverter uses one permission: camera, to read price tags.
+Priceverter privacy policy
+Effective date: 2026-12-26
+
+Priceverter is published by la-lo-go. It converts the prices that your camera reads.
+
+Camera and photos
+The camera image and the photos that you open are processed on your device. They never leave your device.
+
+Data on your device
+Your settings, your bargain history and the last exchange rates stay in the app storage. Android does not include them in cloud backups. Clear the app data or uninstall Priceverter to delete them.
+Priceverter reads the country of your mobile network or SIM to suggest a currency. The country stays on your device. Priceverter does not use your location.
+
+Network
+Priceverter downloads exchange rates from open.er-api.com, or from api.frankfurter.dev if the first one fails. The request has no data about you or your prices. Like every web server, these services see your IP address.
+
+Google ML Kit
+Priceverter reads text with Google ML Kit, a library that runs on your device. ML Kit does not send your images or the text to Google. It can send diagnostic and usage data to Google over HTTPS: device model and Android version, app name and version, an identifier of the app installation, performance data and error codes.
+Details: https://developers.google.com/ml-kit/android-data-disclosure
+
+Priceverter has no account, no ads and no other analytics. The developer receives no data from the app.
+
+Permissions
+Camera: to read price tags.
+Internet and network state: to download exchange rates.
+
+Children
+Priceverter does not ask children or adults for personal data.
+
+Changes and contact
+A new version of this policy has a new effective date. For questions, use the developer contact on the Google Play page of Priceverter.
 
 Libraries: Jetpack Compose, CameraX, ML Kit Text Recognition, DataStore, Kotlin coroutines and serialization.
